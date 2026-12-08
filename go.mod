@@ -1,6 +1,6 @@
 module github.com/ory/hydra/v2
 
-go 1.26
+go 1.27.0
 
 replace (
 	github.com/ory/hydra-client-go/v2 => ./internal/httpclient

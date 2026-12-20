@@ -765,6 +765,18 @@ func (h *Handler) performOAuth2DeviceVerificationFlow(w http.ResponseWriter, r *
 	if errors.Is(err, consent.ErrUserRedirected) {
 		return
 	} else if err != nil {
+		// On login/consent denial the strategy returns the flow so the
+		// device code session can be marked rejected; the polling client
+		// then receives access_denied (RFC 8628) promptly instead of
+		// authorization_pending until the device code expires.
+		if f != nil && f.DeviceCodeRequestID.String() != "" {
+			if req, sig, derr := h.r.OAuth2Storage().GetDeviceCodeSessionByRequestID(ctx, f.DeviceCodeRequestID.String(), &Session{}); derr == nil {
+				req.SetUserCodeState(fosite.UserCodeRejected)
+				if uerr := h.r.OAuth2Storage().UpdateDeviceCodeSessionBySignature(ctx, sig, req); uerr != nil {
+					x.LogError(r, uerr, h.r.Logger())
+				}
+			}
+		}
 		x.LogError(r, err, h.r.Logger())
 		h.r.Writer().WriteError(w, r, err)
 		return

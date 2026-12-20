@@ -834,6 +834,83 @@ func TestDeviceCodeWithDefaultStrategy(t *testing.T) {
 		require.NoError(t, err)
 		require.Equalf(t, http.StatusForbidden, loginFlowResp2.StatusCode, "requested %q", acceptResp.RedirectTo)
 	})
+	t.Run("case=consent denial returns access_denied on poll", func(t *testing.T) {
+		c, conf := newDeviceClient(t, reg)
+		conf.Scopes = []string{"hydra"}
+		testhelpers.NewDeviceLoginConsentUI(t, reg.Config(),
+			acceptDeviceHandler(t, c),
+			acceptLoginHandler(t, c, subject, conf.Scopes, nil),
+			func(w http.ResponseWriter, r *http.Request) {
+				vr, _, err := adminClient.OAuth2API.RejectOAuth2ConsentRequest(context.Background()).
+					ConsentChallenge(r.URL.Query().Get("consent_challenge")).
+					RejectOAuth2Request(hydra.RejectOAuth2Request{
+						Error:            new(fosite.ErrAccessDenied.ErrorField),
+						ErrorDescription: new("user denied consent"),
+						StatusCode:       new(int64(fosite.ErrAccessDenied.CodeField)),
+					}).Execute()
+				require.NoError(t, err)
+				require.NotEmpty(t, vr.RedirectTo)
+				http.Redirect(w, r, vr.RedirectTo, http.StatusFound)
+			},
+		)
+
+		resp, err := getDeviceCode(t, conf, nil)
+		require.NoError(t, err)
+
+		hc := testhelpers.NewEmptyJarClient(t)
+		flowResp, err := hc.Get(resp.VerificationURIComplete)
+		require.NoError(t, err)
+		require.Equal(t, http.StatusForbidden, flowResp.StatusCode)
+
+		// Polling must now fail with access_denied, not authorization_pending.
+		pollResp, err := http.Post(conf.Endpoint.TokenURL, "application/x-www-form-urlencoded",
+			strings.NewReader("grant_type=urn:ietf:params:oauth:grant-type:device_code&device_code="+resp.DeviceCode+"&client_id="+conf.ClientID))
+		require.NoError(t, err)
+		defer func() { _ = pollResp.Body.Close() }()
+		require.Equal(t, http.StatusForbidden, pollResp.StatusCode)
+		body := make([]byte, 4096)
+		n, _ := pollResp.Body.Read(body)
+		require.Contains(t, string(body[:n]), "access_denied")
+	})
+
+	t.Run("case=login denial returns access_denied on poll", func(t *testing.T) {
+		c, conf := newDeviceClient(t, reg)
+		conf.Scopes = []string{"hydra"}
+		testhelpers.NewDeviceLoginConsentUI(t, reg.Config(),
+			acceptDeviceHandler(t, c),
+			func(w http.ResponseWriter, r *http.Request) {
+				vr, _, err := adminClient.OAuth2API.RejectOAuth2LoginRequest(context.Background()).
+					LoginChallenge(r.URL.Query().Get("login_challenge")).
+					RejectOAuth2Request(hydra.RejectOAuth2Request{
+						Error:            new(fosite.ErrAccessDenied.ErrorField),
+						ErrorDescription: new("user denied login"),
+						StatusCode:       new(int64(fosite.ErrAccessDenied.CodeField)),
+					}).Execute()
+				require.NoError(t, err)
+				require.NotEmpty(t, vr.RedirectTo)
+				http.Redirect(w, r, vr.RedirectTo, http.StatusFound)
+			},
+			testhelpers.HTTPServerNoExpectedCallHandler(t),
+		)
+
+		resp, err := getDeviceCode(t, conf, nil)
+		require.NoError(t, err)
+
+		hc := testhelpers.NewEmptyJarClient(t)
+		flowResp, err := hc.Get(resp.VerificationURIComplete)
+		require.NoError(t, err)
+		require.Equal(t, http.StatusForbidden, flowResp.StatusCode)
+
+		pollResp, err := http.Post(conf.Endpoint.TokenURL, "application/x-www-form-urlencoded",
+			strings.NewReader("grant_type=urn:ietf:params:oauth:grant-type:device_code&device_code="+resp.DeviceCode+"&client_id="+conf.ClientID))
+		require.NoError(t, err)
+		defer func() { _ = pollResp.Body.Close() }()
+		require.Equal(t, http.StatusForbidden, pollResp.StatusCode)
+		body := make([]byte, 4096)
+		n, _ := pollResp.Body.Read(body)
+		require.Contains(t, string(body[:n]), "access_denied")
+	})
+
 }
 
 func newDeviceClient(

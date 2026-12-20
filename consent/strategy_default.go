@@ -374,7 +374,10 @@ func (s *defaultStrategy) verifyAuthentication(
 
 	if f.LoginError.IsError() {
 		f.LoginError.SetDefaults(flow.LoginRequestDeniedErrorName)
-		return nil, errors.WithStack(f.LoginError.ToRFCError())
+		// Return the flow with the denial so device-flow callers can
+		// transition the device code session to rejected (RFC 8628
+		// access_denied) instead of leaving it pending until expiry.
+		return f, errors.WithStack(f.LoginError.ToRFCError())
 	}
 
 	store, err := s.r.CookieStore(ctx)
@@ -637,7 +640,10 @@ func (s *defaultStrategy) verifyConsent(ctx context.Context, _ http.ResponseWrit
 
 	if f.ConsentError.IsError() {
 		f.ConsentError.SetDefaults(flow.ConsentRequestDeniedErrorName)
-		return nil, errors.WithStack(f.ConsentError.ToRFCError())
+		// Return the flow with the denial so device-flow callers can
+		// transition the device code session to rejected (RFC 8628
+		// access_denied) instead of leaving it pending until expiry.
+		return f, errors.WithStack(f.ConsentError.ToRFCError())
 	}
 
 	if err := s.r.ConsentManager().CreateConsentSession(ctx, f); errors.Is(err, sqlcon.ErrUniqueViolation()) {
@@ -1234,7 +1240,9 @@ func (s *defaultStrategy) HandleOAuth2DeviceAuthorizationRequest(
 		// Login verification was given, let's verify!
 		f, err := s.verifyAuthentication(ctx, w, r, ar, loginVerifier)
 		if err != nil {
-			return nil, err
+			// f is non-nil on login denial; propagate it so the caller
+			// can reject the device code session.
+			return f, err
 		}
 
 		// ok, we need to process this request and redirect to consent endpoint

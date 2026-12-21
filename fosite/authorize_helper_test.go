@@ -212,6 +212,70 @@ func TestDoesClientWhiteListRedirect(t *testing.T) {
 			isError:  false,
 			expected: "https://google.com/?foo=bar%20foo+baz",
 		},
+		{
+			// A registered https loopback URI must not be downgraded to http.
+			client:  &fosite.DefaultClient{RedirectURIs: []string{"https://127.0.0.1/cb"}},
+			url:     "http://127.0.0.1:1024/cb",
+			isError: true,
+		},
+		{
+			client:   &fosite.DefaultClient{RedirectURIs: []string{"https://127.0.0.1/cb"}},
+			url:      "https://127.0.0.1:1024/cb",
+			expected: "https://127.0.0.1:1024/cb",
+			isError:  false,
+		},
+		{
+			// Only the port may differ for loopback URIs.
+			client:  &fosite.DefaultClient{RedirectURIs: []string{"http://127.0.0.1/cb"}},
+			url:     "https://127.0.0.1:1024/cb",
+			isError: true,
+		},
+		{
+			client:   &fosite.DefaultClient{RedirectURIs: []string{"http://localhost/cb"}},
+			url:      "http://localhost:1024/cb",
+			expected: "http://localhost:1024/cb",
+			isError:  false,
+		},
+		{
+			// Userinfo must not be smuggled into a loopback redirect URI.
+			client:  &fosite.DefaultClient{RedirectURIs: []string{"http://127.0.0.1/cb"}},
+			url:     "http://attacker@127.0.0.1:1024/cb",
+			isError: true,
+		},
+		{
+			client:  &fosite.DefaultClient{RedirectURIs: []string{"http://user@127.0.0.1/cb"}},
+			url:     "http://127.0.0.1:1024/cb",
+			isError: true,
+		},
+		{
+			// The escaped path must match: %2F is not a path separator.
+			client:  &fosite.DefaultClient{RedirectURIs: []string{"http://127.0.0.1/cb%2Fevil"}},
+			url:     "http://127.0.0.1:1024/cb/evil",
+			isError: true,
+		},
+		{
+			client:   &fosite.DefaultClient{RedirectURIs: []string{"http://127.0.0.1/cb%2Fevil"}},
+			url:      "http://127.0.0.1:1024/cb%2Fevil",
+			expected: "http://127.0.0.1:1024/cb%2Fevil",
+			isError:  false,
+		},
+		{
+			// Dangerous schemes are rejected even if registered verbatim.
+			client:  &fosite.DefaultClient{RedirectURIs: []string{"javascript:alert(1)"}},
+			url:     "javascript:alert(1)",
+			isError: true,
+		},
+		{
+			client:  &fosite.DefaultClient{RedirectURIs: []string{"data:text/html;base64,PHNjcmlwdD5hbGVydCgxKTwvc2NyaXB0Pg=="}},
+			url:     "data:text/html;base64,PHNjcmlwdD5hbGVydCgxKTwvc2NyaXB0Pg==",
+			isError: true,
+		},
+		{
+			// Userinfo is rejected even on an exact match.
+			client:  &fosite.DefaultClient{RedirectURIs: []string{"https://user@bar.com/cb"}},
+			url:     "https://user@bar.com/cb",
+			isError: true,
+		},
 	} {
 		redir, err := fosite.MatchRedirectURIWithClientRedirectURIs(c.url, c.client)
 		assert.Equal(t, c.isError, err != nil, "%d: %+v", k, c)

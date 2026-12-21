@@ -13,8 +13,10 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"math/big"
 	"net/http"
 	"net/url"
+	"strings"
 	"testing"
 	"time"
 
@@ -49,6 +51,28 @@ var proofCounter int
 // deviceCode, when non-empty, is hashed into c_s256.
 func (k *dpopKey) proof(t *testing.T, htu, deviceCode string, mutate func(map[string]interface{})) string {
 	t.Helper()
+	return k.proofWithJWK(t, htu, deviceCode, jose.JSONWebKey{Key: &k.priv.PublicKey}, mutate)
+}
+
+// conductoroneProof mints a proof shaped like conductorone/dpop v0.4.1, as
+// sent by klawu-cli: the embedded JWK also carries alg and use, and the
+// claims also carry exp and nbf. mutate may then break individual values.
+func (k *dpopKey) conductoroneProof(t *testing.T, htu, deviceCode string, mutate func(map[string]interface{})) string {
+	t.Helper()
+	return k.proofWithJWK(t, htu, deviceCode,
+		jose.JSONWebKey{Key: &k.priv.PublicKey, Algorithm: string(jose.ES256), Use: "sig"},
+		func(claims map[string]interface{}) {
+			iat := claims["iat"].(int64)
+			claims["nbf"] = iat
+			claims["exp"] = iat + 120
+			if mutate != nil {
+				mutate(claims)
+			}
+		})
+}
+
+func (k *dpopKey) proofWithJWK(t *testing.T, htu, deviceCode string, jwk interface{}, mutate func(map[string]interface{})) string {
+	t.Helper()
 	proofCounter++
 	claims := map[string]interface{}{
 		"jti": fmt.Sprintf("jti-%d", proofCounter),
@@ -68,7 +92,7 @@ func (k *dpopKey) proof(t *testing.T, htu, deviceCode string, mutate func(map[st
 	signer, err := jose.NewSigner(
 		jose.SigningKey{Algorithm: jose.ES256, Key: k.priv},
 		(&jose.SignerOptions{}).WithType("dpop+jwt").
-			WithHeader("jwk", jose.JSONWebKey{Key: &k.priv.PublicKey}),
+			WithHeader("jwk", jwk),
 	)
 	require.NoError(t, err)
 	obj, err := signer.Sign(payload)
@@ -382,5 +406,117 @@ func TestDPoPPolling(t *testing.T) {
 		setDeviceState(t, store, resp.GetDeviceCode(), fosite.UserCodeAccepted)
 		_, err = poll(t, store, cfg, "other-client", resp.GetDeviceCode(), false)
 		require.NoError(t, err)
+	})
+}
+
+func TestDPoPConductorOneProofShape(t *testing.T) {
+	key := newDPoPKey(t)
+	cfg := dpopTestConfig("klawu-cli")
+
+	setup := func(t *testing.T) (*storage.MemoryStore, string) {
+		t.Helper()
+		store := storage.NewMemoryStore()
+		resp, err := issueDeviceCode(t, store, cfg, "klawu-cli", url.Values{"dpop_jkt": {key.jkt}})
+		require.NoError(t, err)
+		setDeviceState(t, store, resp.GetDeviceCode(), fosite.UserCodeUnused)
+		return store, resp.GetDeviceCode()
+	}
+
+	t.Run("conductorone-shaped proof is accepted at issuance and polling", func(t *testing.T) {
+		store := storage.NewMemoryStore()
+		proof := key.conductoroneProof(t, testIssuer+"/oauth2/device/auth", "", nil)
+		// Pin the shape this test exists for: alg and use inside the JWK.
+		headerJSON, err := base64.RawURLEncoding.DecodeString(strings.Split(proof, ".")[0])
+		require.NoError(t, err)
+		var header struct {
+			JWK map[string]string `json:"jwk"`
+		}
+		require.NoError(t, json.Unmarshal(headerJSON, &header))
+		assert.Equal(t, "ES256", header.JWK["alg"])
+		assert.Equal(t, "sig", header.JWK["use"])
+		resp, err := issueDeviceCode(t, store, cfg, "klawu-cli",
+			url.Values{"dpop_jkt": {key.jkt}}, proof)
+		require.NoError(t, err)
+		code := resp.GetDeviceCode()
+
+		setDeviceState(t, store, code, fosite.UserCodeUnused)
+		_, err = poll(t, store, cfg, "klawu-cli", code, false,
+			key.conductoroneProof(t, testIssuer+"/oauth2/token", code, nil))
+		require.ErrorIs(t, err, fosite.ErrAuthorizationPending)
+
+		setDeviceState(t, store, code, fosite.UserCodeAccepted)
+		_, err = poll(t, store, cfg, "klawu-cli", code, false,
+			key.conductoroneProof(t, testIssuer+"/oauth2/token", code, nil))
+		require.NoError(t, err)
+	})
+
+	t.Run("bad jwk alg and use are rejected", func(t *testing.T) {
+		store, code := setup(t)
+		withExpNBF := func(c map[string]interface{}) {
+			iat := c["iat"].(int64)
+			c["nbf"] = iat
+			c["exp"] = iat + 120
+		}
+		for _, jwk := range []jose.JSONWebKey{
+			{Key: &key.priv.PublicKey, Algorithm: "RS256", Use: "sig"},
+			{Key: &key.priv.PublicKey, Algorithm: "none", Use: "sig"},
+			{Key: &key.priv.PublicKey, Algorithm: string(jose.ES256), Use: "enc"},
+		} {
+			proof := key.proofWithJWK(t, testIssuer+"/oauth2/token", code, jwk, withExpNBF)
+			_, err := poll(t, store, cfg, "klawu-cli", code, false, proof)
+			require.ErrorIs(t, err, fosite.ErrInvalidDPoPProof, jwk)
+		}
+
+		issuanceStore := storage.NewMemoryStore()
+		proof := key.proofWithJWK(t, testIssuer+"/oauth2/device/auth", "",
+			jose.JSONWebKey{Key: &key.priv.PublicKey, Algorithm: "RS256", Use: "sig"}, withExpNBF)
+		_, err := issueDeviceCode(t, issuanceStore, cfg, "klawu-cli",
+			url.Values{"dpop_jkt": {key.jkt}}, proof)
+		require.ErrorIs(t, err, fosite.ErrInvalidDPoPProof)
+		assert.Empty(t, issuanceStore.DeviceAuths)
+	})
+
+	t.Run("private and kid jwk parameters are still rejected", func(t *testing.T) {
+		store, code := setup(t)
+		coord := func(v *big.Int) string {
+			b := make([]byte, 32)
+			v.FillBytes(b)
+			return base64.RawURLEncoding.EncodeToString(b)
+		}
+		base := map[string]interface{}{
+			"kty": "EC", "crv": "P-256",
+			"x": coord(key.priv.PublicKey.X), "y": coord(key.priv.PublicKey.Y),
+			"alg": "ES256", "use": "sig",
+		}
+		for name, value := range map[string]string{"d": coord(key.priv.D), "kid": "key-1"} {
+			jwk := map[string]interface{}{}
+			for k, v := range base {
+				jwk[k] = v
+			}
+			jwk[name] = value
+			proof := key.proofWithJWK(t, testIssuer+"/oauth2/token", code, jwk, nil)
+			_, err := poll(t, store, cfg, "klawu-cli", code, false, proof)
+			require.ErrorIs(t, err, fosite.ErrInvalidDPoPProof, name)
+		}
+	})
+
+	t.Run("bad exp and nbf are rejected and the grant survives", func(t *testing.T) {
+		store, code := setup(t)
+		bad := []func(map[string]interface{}){
+			func(c map[string]interface{}) { c["exp"] = c["iat"].(int64) - 120 },
+			func(c map[string]interface{}) { c["exp"] = c["iat"].(int64) + 301 },
+			func(c map[string]interface{}) { c["exp"] = "soon" },
+			func(c map[string]interface{}) { c["exp"] = float64(c["iat"].(int64)) + 0.5 },
+			func(c map[string]interface{}) { c["nbf"] = c["iat"].(int64) + 120 },
+			func(c map[string]interface{}) { c["nbf"] = "now" },
+		}
+		for _, mutate := range bad {
+			proof := key.conductoroneProof(t, testIssuer+"/oauth2/token", code, mutate)
+			_, err := poll(t, store, cfg, "klawu-cli", code, false, proof)
+			require.ErrorIs(t, err, fosite.ErrInvalidDPoPProof)
+		}
+		_, err := poll(t, store, cfg, "klawu-cli", code, false,
+			key.conductoroneProof(t, testIssuer+"/oauth2/token", code, nil))
+		require.ErrorIs(t, err, fosite.ErrAuthorizationPending, "grant survives bad proofs")
 	})
 }

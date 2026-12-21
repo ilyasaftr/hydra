@@ -41,7 +41,9 @@ import (
 //     must contain c_s256, the base64url SHA-256 hash of the device_code as
 //     presented, so a proof cannot be replayed against another code.
 //   - Only ES256 proofs with an embedded public EC JWK are accepted, and no
-//     server nonces are issued.
+//     server nonces are issued. The optional exp/nbf claims and JWK alg/use
+//     members that common DPoP libraries emit are tolerated and validated;
+//     everything else outside the allowlists is still rejected.
 //
 // A stolen device code is therefore useless without the bound private key,
 // and the authorization state (pending, denied, expired) is only disclosed
@@ -55,10 +57,13 @@ const (
 	maxProofSize = 8 << 10
 
 	// Proof iat acceptance window: at most 60s old, at most 30s in the future.
-	proofMaxAge     = 60 * time.Second
-	proofMaxSkew    = 30 * time.Second
-	proofBlacklist  = 2 * time.Minute
-	maxJTICharCount = 255
+	proofMaxAge  = 60 * time.Second
+	proofMaxSkew = 30 * time.Second
+	// proofMaxLifetime bounds exp-iat when an exp claim is present, so a
+	// proof cannot declare a validity window far beyond the iat window.
+	proofMaxLifetime = 300 * time.Second
+	proofBlacklist   = 2 * time.Minute
+	maxJTICharCount  = 255
 )
 
 // Endpoint paths, relative to the configured issuer URL. The htu claim is
@@ -209,8 +214,10 @@ func verifyProof(ctx context.Context, storage any, headers []string, exp proofEx
 
 // proofKey validates the JOSE header and returns the embedded public key and
 // its RFC 7638 thumbprint. Only typ, alg and jwk header parameters are
-// allowed, and the JWK must be a public P-256 EC key with no private or
-// extra parameters (RFC 9449 §4.2).
+// allowed, and the JWK must be a public P-256 EC key with no private
+// parameters (RFC 9449 §4.2). The optional JWK alg and use members that
+// common DPoP libraries emit are tolerated only as ES256 and sig; kid, crit
+// and any other extra parameter are still rejected.
 func proofKey(proof string) (*ecdsa.PublicKey, string, error) {
 	parts := strings.Split(proof, ".")
 	if len(parts) != 3 {
@@ -241,9 +248,15 @@ func proofKey(proof string) (*ecdsa.PublicKey, string, error) {
 		return nil, "", fmt.Errorf("parse dpop proof jwk: %w", err)
 	}
 	for name := range jwk {
-		if !slices.Contains([]string{"kty", "crv", "x", "y"}, name) {
+		if !slices.Contains([]string{"kty", "crv", "x", "y", "alg", "use"}, name) {
 			return nil, "", fmt.Errorf("dpop proof jwk parameter %q is not allowed", name)
 		}
+	}
+	if jwkAlg, ok := jwk["alg"]; ok && jwkAlg != string(jose.ES256) {
+		return nil, "", errors.New("dpop proof jwk alg must be ES256")
+	}
+	if use, ok := jwk["use"]; ok && use != "sig" {
+		return nil, "", errors.New("dpop proof jwk use must be sig")
 	}
 	if jwk["kty"] != "EC" || jwk["crv"] != "P-256" {
 		return nil, "", errors.New("dpop proof jwk must be an EC P-256 key")
@@ -276,12 +289,16 @@ func decodeCoordinate(s string) (*big.Int, error) {
 }
 
 type proofClaims struct {
-	jti   string
-	htm   string
-	htu   string
-	iat   time.Time
-	cS256 string
-	hasCS bool
+	jti    string
+	htm    string
+	htu    string
+	iat    time.Time
+	exp    time.Time
+	hasExp bool
+	nbf    time.Time
+	hasNBF bool
+	cS256  string
+	hasCS  bool
 }
 
 func parseProofClaims(payload []byte) (*proofClaims, error) {
@@ -290,7 +307,7 @@ func parseProofClaims(payload []byte) (*proofClaims, error) {
 		return nil, fmt.Errorf("parse dpop proof claims: %w", err)
 	}
 	for name := range raw {
-		if !slices.Contains([]string{"jti", "htm", "htu", "iat", "c_s256"}, name) {
+		if !slices.Contains([]string{"jti", "htm", "htu", "iat", "exp", "nbf", "c_s256"}, name) {
 			return nil, fmt.Errorf("dpop proof claim %q is not allowed", name)
 		}
 	}
@@ -308,6 +325,19 @@ func parseProofClaims(payload []byte) (*proofClaims, error) {
 		return nil, errors.New("dpop proof iat must be an integer")
 	}
 	c.iat = time.Unix(iat, 0).UTC()
+	// exp and nbf are optional, but when present they must be integer
+	// NumericDates, never strings or fractional values.
+	for name, dst := range map[string]*time.Time{"exp": &c.exp, "nbf": &c.nbf} {
+		if v, ok := raw[name]; ok {
+			var sec int64
+			if err := json.Unmarshal(v, &sec); err != nil {
+				return nil, fmt.Errorf("dpop proof claim %q must be an integer", name)
+			}
+			*dst = time.Unix(sec, 0).UTC()
+		}
+	}
+	_, c.hasExp = raw["exp"]
+	_, c.hasNBF = raw["nbf"]
 	return c, nil
 }
 
@@ -323,6 +353,17 @@ func (c *proofClaims) validate(exp proofExpectation, now time.Time) error {
 	}
 	if age := now.Sub(c.iat); age > proofMaxAge || age < -proofMaxSkew {
 		return errors.New("dpop proof iat is outside the accepted window")
+	}
+	if c.hasNBF && c.nbf.After(now.Add(proofMaxSkew)) {
+		return errors.New("dpop proof nbf is in the future")
+	}
+	if c.hasExp {
+		if !c.exp.After(now.Add(-proofMaxSkew)) {
+			return errors.New("dpop proof exp is in the past")
+		}
+		if c.exp.Sub(c.iat) > proofMaxLifetime {
+			return errors.New("dpop proof exp is too far after iat")
+		}
 	}
 	if exp.deviceCode == "" {
 		if c.hasCS {

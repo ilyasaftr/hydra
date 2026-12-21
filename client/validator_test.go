@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/go-jose/go-jose/v4"
 	"github.com/hashicorp/go-retryablehttp"
@@ -403,4 +404,80 @@ func TestValidateDynamicRegistration(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestValidateRedirectURISchemes(t *testing.T) {
+	reg := testhelpers.NewRegistryMemory(t, driver.WithConfigOptions(configx.WithValues(map[string]any{
+		config.KeySubjectTypesSupported: []string{"public"},
+		config.KeyDefaultClientScope:    []string{"openid"},
+	})))
+	v := NewValidator(reg)
+
+	for _, uri := range []string{
+		"javascript:alert(1)",
+		"JaVaScRiPt:alert(1)",
+		"data:text/html;base64,PHNjcmlwdD5hbGVydCgxKTwvc2NyaXB0Pg==",
+		"vbscript:msgbox(1)",
+		"file:///etc/passwd",
+		"blob:https://example.com/550e8400-e29b-41d4-a716-446655440000",
+		"view-source:https://example.com/",
+		"about:blank",
+		"https://user@example.com/cb",
+	} {
+		t.Run("reject/"+uri, func(t *testing.T) {
+			require.Error(t, v.Validate(t.Context(), &Client{ID: "foo", RedirectURIs: []string{uri}}))
+			require.Error(t, v.ValidateDynamicRegistration(t.Context(), &Client{ID: "foo", RedirectURIs: []string{uri}}))
+		})
+	}
+
+	for _, uri := range []string{
+		"https://example.com/cb",
+		"http://127.0.0.1:8080/cb",
+		"http://localhost:8080/cb",
+		// Custom application schemes for native apps stay allowed.
+		"com.example.app:/oauth2redirect",
+		"wta://auth",
+	} {
+		t.Run("allow/"+uri, func(t *testing.T) {
+			require.NoError(t, v.Validate(t.Context(), &Client{ID: "foo", RedirectURIs: []string{uri}}))
+		})
+	}
+
+	// Dangerous post-logout redirect URIs are rejected too.
+	require.Error(t, v.Validate(t.Context(), &Client{
+		ID:                     "foo",
+		RedirectURIs:           []string{"https://example.com/cb"},
+		PostLogoutRedirectURIs: []string{"javascript:alert(1)"},
+	}))
+}
+
+func TestValidateDynamicRegistrationLifespanCap(t *testing.T) {
+	reg := testhelpers.NewRegistryMemory(t, driver.WithConfigOptions(configx.WithValues(map[string]any{
+		config.KeySubjectTypesSupported: []string{"public"},
+		config.KeyDefaultClientScope:    []string{"openid"},
+		// Server maxima: access and ID tokens 1h, refresh tokens 720h by default.
+		config.KeyAccessTokenLifespan: "1h",
+		config.KeyIDTokenLifespan:     "1h",
+	})))
+	v := NewValidator(reg)
+
+	overAccess := &Client{ID: "foo", RedirectURIs: []string{"https://example.com/cb"}}
+	overAccess.AuthorizationCodeGrantAccessTokenLifespan = x.NullDuration{Duration: 2 * time.Hour, Valid: true}
+	require.ErrorContains(t, v.ValidateDynamicRegistration(t.Context(), overAccess), "invalid_client_metadata")
+	// The admin API path is not capped.
+	require.NoError(t, v.Validate(t.Context(), overAccess))
+
+	overRefresh := &Client{ID: "foo", RedirectURIs: []string{"https://example.com/cb"}}
+	overRefresh.RefreshTokenGrantRefreshTokenLifespan = x.NullDuration{Duration: 721 * time.Hour, Valid: true}
+	require.ErrorContains(t, v.ValidateDynamicRegistration(t.Context(), overRefresh), "invalid_client_metadata")
+
+	withinCap := &Client{ID: "foo", RedirectURIs: []string{"https://example.com/cb"}}
+	withinCap.AuthorizationCodeGrantAccessTokenLifespan = x.NullDuration{Duration: time.Hour, Valid: true}
+	withinCap.DeviceAuthorizationGrantRefreshTokenLifespan = x.NullDuration{Duration: 720 * time.Hour, Valid: true}
+	require.NoError(t, v.ValidateDynamicRegistration(t.Context(), withinCap))
+
+	negative := &Client{ID: "foo", RedirectURIs: []string{"https://example.com/cb"}}
+	negative.ClientCredentialsGrantAccessTokenLifespan = x.NullDuration{Duration: -time.Hour, Valid: true}
+	require.Error(t, v.ValidateDynamicRegistration(t.Context(), negative))
+	require.Error(t, v.Validate(t.Context(), negative))
 }

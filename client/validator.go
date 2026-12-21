@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/hashicorp/go-retryablehttp"
 	"github.com/pkg/errors"
@@ -19,6 +20,7 @@ import (
 
 	"github.com/ory/herodot"
 	"github.com/ory/hydra/v2/driver/config"
+	"github.com/ory/hydra/v2/fosite"
 	"github.com/ory/x/ipx"
 )
 
@@ -181,6 +183,18 @@ func (v *Validator) Validate(ctx context.Context, c *Client) error {
 		if err != nil {
 			return errors.WithStack(ErrInvalidRedirectURI.WithHintf("Unable to parse redirect URL: %s", r))
 		}
+		if fosite.IsDangerousRedirectURIScheme(redirs[i].Scheme) {
+			return errors.WithStack(ErrInvalidRedirectURI.WithHintf("Redirect URI scheme %q is not allowed.", redirs[i].Scheme))
+		}
+		if redirs[i].User != nil {
+			return errors.WithStack(ErrInvalidRedirectURI.WithHint("Redirect URIs must not contain userinfo."))
+		}
+	}
+
+	for _, lifespan := range v.clientLifespans(ctx, c) {
+		if lifespan.valid && lifespan.duration <= 0 {
+			return errors.WithStack(ErrInvalidClientMetadata.WithHintf("Field %s must be a positive duration.", lifespan.name))
+		}
 	}
 
 	if c.SubjectType != "" {
@@ -200,6 +214,13 @@ func (v *Validator) Validate(ctx context.Context, c *Client) error {
 		u, err := url.ParseRequestURI(l)
 		if err != nil {
 			return errors.WithStack(ErrInvalidClientMetadata.WithHintf("Unable to parse post_logout_redirect_uri: %s", l))
+		}
+
+		if fosite.IsDangerousRedirectURIScheme(u.Scheme) {
+			return errors.WithStack(ErrInvalidClientMetadata.WithHintf("post_logout_redirect_uri scheme %q is not allowed.", u.Scheme))
+		}
+		if u.User != nil {
+			return errors.WithStack(ErrInvalidClientMetadata.WithHint("post_logout_redirect_uri must not contain userinfo."))
 		}
 
 		if !slices.ContainsFunc(redirs, func(r *url.URL) bool {
@@ -237,8 +258,47 @@ func (v *Validator) ValidateDynamicRegistration(ctx context.Context, c *Client) 
 	if c.SkipLogoutConsent.Bool {
 		return errors.WithStack(ErrInvalidRequest.WithDescription(`"skip_logout_consent" cannot be set for dynamic client registration`))
 	}
+	// A dynamically registered client must not grant itself token lifespans
+	// beyond the server-wide ttl.* configuration. Shorter lifespans are fine.
+	// Clients created through the admin API are not capped here.
+	for _, lifespan := range v.clientLifespans(ctx, c) {
+		if lifespan.valid && lifespan.duration > lifespan.max {
+			return errors.WithStack(ErrInvalidClientMetadata.WithHintf(
+				"Field %s must not exceed the server maximum of %s for dynamic client registration.", lifespan.name, lifespan.max))
+		}
+	}
 
 	return v.Validate(ctx, c)
+}
+
+type clientLifespan struct {
+	name     string
+	duration time.Duration
+	valid    bool
+	// max is the server-wide ttl.* lifespan for this token type.
+	max time.Duration
+}
+
+func (v *Validator) clientLifespans(ctx context.Context, c *Client) []clientLifespan {
+	cfg := v.r.Config()
+	access := cfg.GetAccessTokenLifespan(ctx)
+	id := cfg.GetIDTokenLifespan(ctx)
+	refresh := cfg.GetRefreshTokenLifespan(ctx)
+	return []clientLifespan{
+		{"authorization_code_grant_access_token_lifespan", c.AuthorizationCodeGrantAccessTokenLifespan.Duration, c.AuthorizationCodeGrantAccessTokenLifespan.Valid, access},
+		{"authorization_code_grant_id_token_lifespan", c.AuthorizationCodeGrantIDTokenLifespan.Duration, c.AuthorizationCodeGrantIDTokenLifespan.Valid, id},
+		{"authorization_code_grant_refresh_token_lifespan", c.AuthorizationCodeGrantRefreshTokenLifespan.Duration, c.AuthorizationCodeGrantRefreshTokenLifespan.Valid, refresh},
+		{"client_credentials_grant_access_token_lifespan", c.ClientCredentialsGrantAccessTokenLifespan.Duration, c.ClientCredentialsGrantAccessTokenLifespan.Valid, access},
+		{"implicit_grant_access_token_lifespan", c.ImplicitGrantAccessTokenLifespan.Duration, c.ImplicitGrantAccessTokenLifespan.Valid, access},
+		{"implicit_grant_id_token_lifespan", c.ImplicitGrantIDTokenLifespan.Duration, c.ImplicitGrantIDTokenLifespan.Valid, id},
+		{"jwt_bearer_grant_access_token_lifespan", c.JwtBearerGrantAccessTokenLifespan.Duration, c.JwtBearerGrantAccessTokenLifespan.Valid, access},
+		{"refresh_token_grant_id_token_lifespan", c.RefreshTokenGrantIDTokenLifespan.Duration, c.RefreshTokenGrantIDTokenLifespan.Valid, id},
+		{"refresh_token_grant_access_token_lifespan", c.RefreshTokenGrantAccessTokenLifespan.Duration, c.RefreshTokenGrantAccessTokenLifespan.Valid, access},
+		{"refresh_token_grant_refresh_token_lifespan", c.RefreshTokenGrantRefreshTokenLifespan.Duration, c.RefreshTokenGrantRefreshTokenLifespan.Valid, refresh},
+		{"device_authorization_grant_id_token_lifespan", c.DeviceAuthorizationGrantIDTokenLifespan.Duration, c.DeviceAuthorizationGrantIDTokenLifespan.Valid, id},
+		{"device_authorization_grant_access_token_lifespan", c.DeviceAuthorizationGrantAccessTokenLifespan.Duration, c.DeviceAuthorizationGrantAccessTokenLifespan.Valid, access},
+		{"device_authorization_grant_refresh_token_lifespan", c.DeviceAuthorizationGrantRefreshTokenLifespan.Duration, c.DeviceAuthorizationGrantRefreshTokenLifespan.Valid, refresh},
+	}
 }
 
 func (v *Validator) ValidateSectorIdentifierURL(ctx context.Context, location string, redirectURIs []string) error {

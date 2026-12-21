@@ -26,7 +26,10 @@
         "PS512",
         "RS512",
         "ES512",
-        "EdDSA"
+        "EdDSA",
+        "ML-DSA-44",
+        "ML-DSA-65",
+        "ML-DSA-87"
       ],
       "format": "jwt_vc_json",
       "types": [
@@ -37,7 +40,7 @@
   ],
   "device_authorization_endpoint": "http://hydra.localhost/oauth2/device/auth",
   "dpop_signing_alg_values_supported": [
-    "ES256"
+    "ML-DSA-44"
   ],
   "end_session_endpoint": "http://hydra.localhost/oauth2/sessions/logout",
   "frontchannel_logout_session_supported": true,
@@ -61,7 +64,18 @@
   "request_object_signing_alg_values_supported": [
     "none",
     "RS256",
-    "ES256"
+    "RS384",
+    "RS512",
+    "PS256",
+    "PS384",
+    "PS512",
+    "ES256",
+    "ES384",
+    "ES512",
+    "EdDSA",
+    "ML-DSA-44",
+    "ML-DSA-65",
+    "ML-DSA-87"
   ],
   "request_parameter_supported": true,
   "request_uri_parameter_supported": true,

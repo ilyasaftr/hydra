@@ -13,31 +13,29 @@ import (
 
 type AudienceMatchingStrategy func(haystack []string, needle []string) error
 
+// DefaultAudienceMatchingStrategy matches requested audiences against the
+// audiences whitelisted for a client.
+//
+// An audience that is an absolute URL with a host may be whitelisted by a
+// URL audience with the same scheme and host whose path is a path-segment
+// prefix of the requested path, so whitelisting "https://api.example.com/v1"
+// also allows "https://api.example.com/v1/users". Query, fragment and
+// userinfo must match exactly (in practice: be absent).
+//
+// Any other audience value is opaque (for example a plain identifier or a
+// URN) and is matched exactly, with no prefix matching: whitelisting "api"
+// must not allow "api/admin" or "api/".
 func DefaultAudienceMatchingStrategy(haystack []string, needle []string) error {
 	if len(needle) == 0 {
 		return nil
 	}
 
 	for _, n := range needle {
-		nu, err := url.Parse(n)
-		if err != nil {
-			return errorsx.WithStack(ErrInvalidRequest.WithHintf("Unable to parse requested audience '%s'.", n).WithWrap(err).WithDebug(err.Error()))
-		}
-
 		var found bool
 		for _, h := range haystack {
-			hu, err := url.Parse(h)
-			if err != nil {
-				return errorsx.WithStack(ErrInvalidRequest.WithHintf("Unable to parse whitelisted audience '%s'.", h).WithWrap(err).WithDebug(err.Error()))
-			}
-
-			allowedPath := strings.TrimRight(hu.Path, "/")
-			if nu.Scheme == hu.Scheme &&
-				nu.Host == hu.Host &&
-				(nu.Path == hu.Path ||
-					nu.Path == allowedPath ||
-					len(nu.Path) > len(allowedPath) && strings.TrimRight(nu.Path[:len(allowedPath)+1], "/")+"/" == allowedPath+"/") {
+			if audienceMatches(h, n) {
 				found = true
+				break
 			}
 		}
 
@@ -47,6 +45,40 @@ func DefaultAudienceMatchingStrategy(haystack []string, needle []string) error {
 	}
 
 	return nil
+}
+
+func audienceMatches(whitelisted, requested string) bool {
+	if whitelisted == requested {
+		return true
+	}
+
+	hu, herr := url.Parse(whitelisted)
+	nu, nerr := url.Parse(requested)
+	if herr != nil || nerr != nil {
+		return false
+	}
+
+	// Opaque audiences (anything that is not an absolute URL with a host on
+	// both sides) only match exactly, which was already checked above.
+	if hu.Scheme == "" || hu.Host == "" || nu.Scheme == "" || nu.Host == "" {
+		return false
+	}
+
+	if nu.Scheme != hu.Scheme || nu.Host != hu.Host ||
+		nu.RawQuery != hu.RawQuery || nu.ForceQuery != hu.ForceQuery ||
+		nu.Fragment != hu.Fragment ||
+		(nu.User == nil) != (hu.User == nil) ||
+		(nu.User != nil && nu.User.String() != hu.User.String()) {
+		return false
+	}
+
+	// Compare escaped paths so an encoded slash (%2F) can not smuggle a
+	// path segment past the prefix check.
+	allowedPath := strings.TrimRight(hu.EscapedPath(), "/")
+	requestedPath := nu.EscapedPath()
+	return requestedPath == hu.EscapedPath() ||
+		requestedPath == allowedPath ||
+		strings.HasPrefix(requestedPath, allowedPath+"/")
 }
 
 // ExactAudienceMatchingStrategy does not assume that audiences are URIs, but compares strings as-is and

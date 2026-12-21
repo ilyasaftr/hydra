@@ -171,7 +171,7 @@ func adminServer(ctx context.Context, d *driver.RegistrySQL, sqaMetrics *metrics
 	router.Handle("/", serverx.DefaultNotFoundHandler)
 	d.RegisterAdminRoutes(router)
 
-	n.UseHandler(router)
+	n.UseHandler(limitRequestBody(router, maxAdminRequestBodyBytes))
 
 	return func() error {
 		return serve(ctx, d, cfg, n, "admin")
@@ -226,7 +226,7 @@ func publicServer(ctx context.Context, d *driver.RegistrySQL, sqaMetrics *metric
 	router.Handle("/", serverx.DefaultNotFoundHandler)
 	d.RegisterPublicRoutes(ctx, router)
 
-	n.UseHandler(router)
+	n.UseHandler(limitRequestBody(router, maxPublicRequestBodyBytes))
 	return func() error {
 		return serve(ctx, d, cfg, n, "public")
 	}, nil
@@ -367,4 +367,24 @@ func serve(
 
 		return srv.Serve(listener)
 	}, srv.Shutdown)
+}
+
+// Request body size limits for the public and admin interfaces. Legitimate
+// payloads (token requests with assertions, client registrations with a
+// JWKS, consent accept/reject with session data, PAR) are far below these
+// limits; anything larger is rejected while decoding instead of being read
+// into memory unbounded. The admin limit is higher because client and key
+// management payloads can carry larger JWKS documents.
+const (
+	maxPublicRequestBodyBytes = 1 << 20 // 1 MiB
+	maxAdminRequestBodyBytes  = 2 << 20 // 2 MiB
+)
+
+func limitRequestBody(next http.Handler, maxBytes int64) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Body != nil {
+			r.Body = http.MaxBytesReader(w, r.Body, maxBytes)
+		}
+		next.ServeHTTP(w, r)
+	})
 }

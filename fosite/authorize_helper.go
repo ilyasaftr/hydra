@@ -127,18 +127,58 @@ func isMatchingAsLoopback(requested *url.URL, registeredURI string) bool {
 	//
 	// Loopback redirect URIs use the "http" scheme and are constructed with
 	// the loopback IP literal and whatever port the client is listening on.
+	// Only the port may differ from the registered URI (RFC 8252 section
+	// 7.3): the scheme must match the registered scheme exactly, so an
+	// https loopback URI can not be downgraded to http, the escaped path
+	// and query must match exactly, and neither URI may carry userinfo or a
+	// fragment.
 	//
 	// Source: https://tools.ietf.org/html/rfc8252#section-7.3
-	if requested.Scheme == "http" &&
-		isLoopbackAddress(requested.Hostname()) &&
-		registered.Hostname() == requested.Hostname() &&
-		// The port is skipped here - see codedoc above!
-		registered.Path == requested.Path &&
-		registered.RawQuery == requested.RawQuery {
-		return true
+	if requested.User != nil || registered.User != nil ||
+		requested.Fragment != "" || registered.Fragment != "" {
+		return false
 	}
+	if requested.Scheme != registered.Scheme ||
+		(requested.Scheme != "http" && requested.Scheme != "https") {
+		return false
+	}
+	host := requested.Hostname()
+	if !isLoopbackAddress(host) && !strings.EqualFold(host, "localhost") {
+		return false
+	}
+	// The port is skipped here - see codedoc above!
+	return strings.EqualFold(registered.Hostname(), host) &&
+		registered.EscapedPath() == requested.EscapedPath() &&
+		registered.RawQuery == requested.RawQuery &&
+		registered.ForceQuery == requested.ForceQuery
+}
 
-	return false
+// dangerousRedirectURISchemes are schemes that must never be used as an OAuth
+// 2.0 redirect URI: they execute script or render attacker-controlled content
+// in the authorization server's or the user's context, read local files, or
+// reach browser-internal pages. Custom application schemes for native apps
+// (RFC 8252 section 7.1) remain allowed.
+var dangerousRedirectURISchemes = map[string]bool{
+	"about":            true,
+	"blob":             true,
+	"chrome":           true,
+	"chrome-extension": true,
+	"data":             true,
+	"file":             true,
+	"intent":           true,
+	"javascript":       true,
+	"moz-extension":    true,
+	"safari-extension": true,
+	"vbscript":         true,
+	"view-source":      true,
+	"ws":               true,
+	"wss":              true,
+}
+
+// IsDangerousRedirectURIScheme reports whether scheme must never be accepted
+// in a redirect URI.
+func IsDangerousRedirectURIScheme(scheme string) bool {
+	return dangerousRedirectURISchemes[strings.ToLower(scheme)]
 }
 
 // Check if address is either an IPv4 loopback or an IPv6 loopback.
@@ -157,6 +197,16 @@ func isLoopbackAddress(hostname string) bool {
 func IsValidRedirectURI(redirectURI *url.URL) bool {
 	// We need to explicitly check for a scheme
 	if !govalidator.IsRequestURL(redirectURI.String()) {
+		return false
+	}
+
+	if IsDangerousRedirectURIScheme(redirectURI.Scheme) {
+		return false
+	}
+
+	if redirectURI.User != nil {
+		// Redirect URIs must not contain userinfo: it obscures the real
+		// host the authorization response is sent to.
 		return false
 	}
 

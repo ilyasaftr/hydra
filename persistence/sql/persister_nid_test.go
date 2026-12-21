@@ -1004,6 +1004,23 @@ func (s *PersisterTestSuite) TestGetPublicKey() {
 			actual, err = r.Persister().GetPublicKey(s.t1, grant.Issuer, grant.Subject, grant.PublicKey.KeyID)
 			require.NoError(t, err)
 			require.NotNil(t, actual)
+
+			// An expired trust grant must not return its key, so a
+			// jwt-bearer assertion with a kid can not use it at the token
+			// endpoint after expires_at.
+			expiredKS := newKeySet("expired-ks-id", "use")
+			expired := trust.Grant{
+				ID:        uuid.Must(uuid.NewV4()),
+				Issuer:    "expired-issuer",
+				Subject:   "expired-subject",
+				ExpiresAt: time.Now().Add(-time.Hour),
+				PublicKey: trust.PublicKey{Set: "expired-ks-id", KeyID: expiredKS.Keys[0].KeyID},
+			}
+			require.NoError(t, r.Persister().CreateGrant(s.t1, expired, expiredKS.Keys[0].Public()))
+
+			actual, err = r.Persister().GetPublicKey(s.t1, expired.Issuer, expired.Subject, expired.PublicKey.KeyID)
+			require.Error(t, err)
+			require.Nil(t, actual)
 		})
 	}
 }
@@ -1027,6 +1044,22 @@ func (s *PersisterTestSuite) TestGetPublicKeyScopes() {
 			actual, err = r.Persister().GetPublicKeyScopes(s.t1, grant.Issuer, grant.Subject, grant.PublicKey.KeyID)
 			require.NoError(t, err)
 			require.Equal(t, grant.Scope, actual)
+
+			// An expired trust grant must not return its scopes either.
+			expiredKS := newKeySet("expired-ks-id", "use")
+			expired := trust.Grant{
+				ID:        uuid.Must(uuid.NewV4()),
+				Issuer:    "expired-issuer",
+				Subject:   "expired-subject",
+				Scope:     []string{"a"},
+				ExpiresAt: time.Now().Add(-time.Hour),
+				PublicKey: trust.PublicKey{Set: "expired-ks-id", KeyID: expiredKS.Keys[0].KeyID},
+			}
+			require.NoError(t, r.Persister().CreateGrant(s.t1, expired, expiredKS.Keys[0].Public()))
+
+			actual, err = r.Persister().GetPublicKeyScopes(s.t1, expired.Issuer, expired.Subject, expired.PublicKey.KeyID)
+			require.Error(t, err)
+			require.Nil(t, actual)
 		})
 	}
 }

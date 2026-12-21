@@ -1885,9 +1885,18 @@ func doPrimingRequest(
 }
 
 func createVCProofJWT(t *testing.T, pubKey *jose.JSONWebKey, privKey any, nonce string) string {
-	proofToken := jwt.NewWithClaims(jwt.GetSigningMethod(pubKey.Algorithm), jwt.MapClaims{"nonce": nonce})
-	proofToken.Header["jwk"] = pubKey
-	proofJWT, err := proofToken.SignedString(privKey)
+	// go-jose, not golang-jwt: the advertised suites include ML-DSA,
+	// which golang-jwt cannot sign.
+	payload, err := json.Marshal(map[string]any{"nonce": nonce})
+	require.NoError(t, err)
+	signer, err := jose.NewSigner(
+		jose.SigningKey{Algorithm: jose.SignatureAlgorithm(pubKey.Algorithm), Key: privKey},
+		(&jose.SignerOptions{}).WithType("JWT").WithHeader("jwk", *pubKey),
+	)
+	require.NoError(t, err)
+	obj, err := signer.Sign(payload)
+	require.NoError(t, err)
+	proofJWT, err := obj.CompactSerialize()
 	require.NoError(t, err)
 
 	return proofJWT

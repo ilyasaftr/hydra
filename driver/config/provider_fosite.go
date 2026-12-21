@@ -114,3 +114,11 @@ func (p *DefaultProvider) GetJWTScopeField(ctx context.Context) jwt.JWTScopeFiel
 func (p *DefaultProvider) GetUseLegacyErrorFormat(context.Context) bool {
 	return false
 }
+
+var _ fosite.DeviceDPoPRequiredClientsProvider = (*DefaultProvider)(nil)
+
+// GetDeviceDPoPRequiredClients returns the clients that must bind device
+// codes to a DPoP key by sending dpop_jkt at device authorization time.
+func (p *DefaultProvider) GetDeviceDPoPRequiredClients(ctx context.Context) []string {
+	return p.getProvider(ctx).Strings(KeyDeviceDPoPRequiredClients)
+}

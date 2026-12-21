@@ -569,3 +569,12 @@ func TestDeviceUserCode(t *testing.T) {
 		assert.Equal(t, charSet, string(p.GetUserCodeSymbols(t.Context())))
 	})
 }
+
+func TestDeviceDPoPRequiredClients(t *testing.T) {
+	ctx := t.Context()
+	p := newProvider(t)
+	assert.Empty(t, p.GetDeviceDPoPRequiredClients(ctx))
+
+	p = newProvider(t, configx.WithValue(KeyDeviceDPoPRequiredClients, []string{"klawu-cli"}))
+	assert.Equal(t, []string{"klawu-cli"}, p.GetDeviceDPoPRequiredClients(ctx))
+}

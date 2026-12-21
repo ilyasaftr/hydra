@@ -93,6 +93,14 @@ type DeviceProvider interface {
 	GetDeviceAuthTokenPollingInterval(ctx context.Context) time.Duration
 }
 
+// DeviceDPoPRequiredClientsProvider returns the provider for configuring the
+// clients that must bind device codes to a DPoP key. It is optional: handlers
+// type-assert for it, and a config that does not implement it requires the
+// binding for no client (clients may still opt in per request).
+type DeviceDPoPRequiredClientsProvider interface {
+	GetDeviceDPoPRequiredClients(ctx context.Context) []string
+}
+
 // BCryptCostProvider returns the provider for configuring the BCrypt hash cost.
 type BCryptCostProvider interface {
 	// GetBCryptCost returns the BCrypt  hash cost.

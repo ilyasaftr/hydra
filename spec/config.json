@@ -927,6 +927,19 @@
           "type": "object",
           "additionalProperties": false,
           "properties": {
+            "dpop_required_clients": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "default": [],
+              "description": "Client IDs that must bind device codes to a DPoP key by sending the dpop_jkt parameter (the base64url SHA-256 thumbprint of the client public key) at device authorization time. Every poll of a bound device code must then carry a valid DPoP proof from that key. Clients not listed may opt in by sending dpop_jkt.",
+              "examples": [
+                [
+                  "klawu-cli"
+                ]
+              ]
+            },
             "token_polling_interval": {
               "allOf": [
                 {

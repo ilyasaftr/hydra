@@ -891,7 +891,9 @@ type _ struct {
 //	Extensions:
 //	  x-ory-ratelimit-bucket: hydra-public-high
 func (h *Handler) oAuth2DeviceFlow(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
+	// The device handler reads an optional DPoP proof header from the raw
+	// request, mirroring how the token endpoint exposes it.
+	ctx := context.WithValue(r.Context(), fosite.RequestContextKey, r)
 
 	request, err := h.r.OAuth2Provider().NewDeviceRequest(ctx, r)
 	if err != nil {
@@ -1071,6 +1073,16 @@ func (h *Handler) introspectOAuth2Token(w http.ResponseWriter, r *http.Request) 
 		audience = fosite.Arguments{}
 	}
 
+	// Surface the DPoP binding as cnf.jkt. The stored request form is
+	// authoritative; the session extra claims are a fallback for tokens
+	// issued before the form value was persisted.
+	var cnf *Confirmation
+	if jkt := resp.GetAccessRequester().GetRequestForm().Get(fosite.DPoPJKTFormParameter); jkt != "" {
+		cnf = &Confirmation{JKT: jkt}
+	} else if jkt := fosite.DPoPConfirmationJKT(session); jkt != "" {
+		cnf = &Confirmation{JKT: jkt}
+	}
+
 	w.Header().Set("Content-Type", "application/json;charset=UTF-8")
 	if err = json.NewEncoder(w).Encode(&Introspection{
 		Active:            resp.IsActive(),
@@ -1086,6 +1098,7 @@ func (h *Handler) introspectOAuth2Token(w http.ResponseWriter, r *http.Request) 
 		ObfuscatedSubject: obfuscated,
 		TokenType:         resp.GetAccessTokenType(),
 		TokenUse:          string(resp.GetTokenUse()),
+		Cnf:               cnf,
 		NotBefore:         resp.GetAccessRequester().GetRequestedAt().Unix(),
 	}); err != nil {
 		x.LogError(r, errors.WithStack(err), h.r.Logger())

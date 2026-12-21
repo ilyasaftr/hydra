@@ -91,6 +91,15 @@ func (c *RefreshTokenGrantHandler) HandleTokenEndpointRequest(ctx context.Contex
 
 	request.SetID(originalRequest.GetID())
 	request.SetSession(originalRequest.GetSession().Clone())
+	// Retain any DPoP binding from the original grant (see the device flow
+	// profile in handler/rfc8628): the stored form value is authoritative,
+	// never a client-supplied one.
+	if jkt := originalRequest.GetRequestForm().Get(fosite.DPoPJKTFormParameter); jkt != "" {
+		request.GetRequestForm().Set(fosite.DPoPJKTFormParameter, jkt)
+		fosite.SetDPoPConfirmation(request.GetSession(), jkt)
+	} else {
+		request.GetRequestForm().Del(fosite.DPoPJKTFormParameter)
+	}
 	request.SetRequestedScopes(originalRequest.GetRequestedScopes())
 	request.SetRequestedAudience(originalRequest.GetRequestedAudience())
 
@@ -126,6 +135,12 @@ func (c *RefreshTokenGrantHandler) PopulateTokenEndpointResponse(ctx context.Con
 		return errors.WithStack(fosite.ErrUnknownRequest)
 	}
 
+	// Re-assert the DPoP confirmation after any token hook ran, so a hook
+	// cannot silently drop the binding from the refreshed tokens.
+	if jkt := requester.GetRequestForm().Get(fosite.DPoPJKTFormParameter); jkt != "" {
+		fosite.SetDPoPConfirmation(requester.GetSession(), jkt)
+	}
+
 	accessToken, accessSignature, err := c.Strategy.AccessTokenStrategy().GenerateAccessToken(ctx, requester)
 	if err != nil {
 		return errors.WithStack(fosite.ErrServerError.WithWrap(err).WithDebug(err.Error()))
@@ -138,7 +153,7 @@ func (c *RefreshTokenGrantHandler) PopulateTokenEndpointResponse(ctx context.Con
 
 	signature := c.Strategy.RefreshTokenStrategy().RefreshTokenSignature(ctx, requester.GetRequestForm().Get("refresh_token"))
 
-	storeReq := requester.Sanitize([]string{})
+	storeReq := requester.Sanitize([]string{fosite.DPoPJKTFormParameter})
 	storeReq.SetID(requester.GetID())
 
 	err = c.Storage.Transaction(ctx, func(ctx context.Context) error {

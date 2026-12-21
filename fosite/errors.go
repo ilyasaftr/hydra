@@ -226,6 +226,14 @@ var (
 		ErrorField:       errDeviceExpiredToken,
 		CodeField:        http.StatusBadRequest,
 	}
+	// ErrInvalidDPoPProof is returned when a DPoP proof (RFC 9449) is missing,
+	// malformed, expired, replayed, or does not match the request it was made
+	// for. The grant is not consumed; the client may retry with a fresh proof.
+	ErrInvalidDPoPProof = &RFC6749Error{
+		DescriptionField: "The DPoP proof is missing or invalid.",
+		ErrorField:       errInvalidDPoPProofName,
+		CodeField:        http.StatusBadRequest,
+	}
 )
 
 const (
@@ -266,6 +274,7 @@ const (
 	errAuthorizationPending         = "authorization_pending"
 	errSlowDown                     = "slow_down"
 	errDeviceExpiredToken           = "expired_token"
+	errInvalidDPoPProofName         = "invalid_dpop_proof"
 )
 
 type (

@@ -100,6 +100,7 @@ const (
 	KeySubjectIdentifierAlgorithmSalt            = "oidc.subject_identifiers.pairwise.salt"
 	KeyPublicAllowDynamicRegistration            = "oidc.dynamic_client_registration.enabled"
 	KeyDeviceAuthTokenPollingInterval            = "oauth2.device_authorization.token_polling_interval" // #nosec G101
+	KeyDeviceDPoPRequiredClients                 = "oauth2.device_authorization.dpop_required_clients"
 	KeyDeviceAuthUserCodeEntropyPreset           = "oauth2.device_authorization.user_code.entropy_preset"
 	KeyDeviceAuthUserCodeLength                  = "oauth2.device_authorization.user_code.length"
 	KeyDeviceAuthUserCodeCharacterSet            = "oauth2.device_authorization.user_code.character_set"

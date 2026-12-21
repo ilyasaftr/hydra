@@ -6,6 +6,7 @@ package rfc8628
 import (
 	"context"
 	"fmt"
+	"net/http"
 	"strings"
 	"time"
 
@@ -66,6 +67,10 @@ func (c *DeviceCodeTokenEndpointHandler) PopulateTokenEndpointResponse(ctx conte
 		return err
 	}
 
+	// The DPoP proof for this poll was already verified and its jti consumed
+	// in HandleTokenEndpointRequest, which always runs before this in the
+	// token endpoint flow; verifying again here would reject the same proof
+	// as a replay. This reload only re-checks the code state and expiry.
 	ar, err := c.session(ctx, requester, signature)
 	if err != nil {
 		return errorsx.WithStack(fosite.ErrServerError.WithWrap(err).WithDebug(err.Error()))
@@ -73,6 +78,15 @@ func (c *DeviceCodeTokenEndpointHandler) PopulateTokenEndpointResponse(ctx conte
 
 	if err := c.Strategy.DeviceCodeStrategy().ValidateDeviceCode(ctx, ar, code); err != nil {
 		return errorsx.WithStack(err)
+	}
+
+	// Persist the DPoP binding with the issued tokens: in the stored form
+	// (authoritative for introspection and refresh) and as cnf.jkt in the
+	// session extra claims. Re-asserting it here, after any token hook ran,
+	// keeps a hook from silently dropping the binding.
+	if jkt := ar.GetRequestForm().Get(fosite.DPoPJKTFormParameter); jkt != "" {
+		requester.GetRequestForm().Set(fosite.DPoPJKTFormParameter, jkt)
+		fosite.SetDPoPConfirmation(requester.GetSession(), jkt)
 	}
 
 	for _, scope := range ar.GetGrantedScopes() {
@@ -100,11 +114,11 @@ func (c *DeviceCodeTokenEndpointHandler) PopulateTokenEndpointResponse(ctx conte
 		if err := c.Storage.DeviceAuthStorage().InvalidateDeviceCodeSession(ctx, signature); err != nil {
 			return err
 		}
-		if err := c.Storage.AccessTokenStorage().CreateAccessTokenSession(ctx, accessTokenSignature, requester.Sanitize([]string{})); err != nil {
+		if err := c.Storage.AccessTokenStorage().CreateAccessTokenSession(ctx, accessTokenSignature, requester.Sanitize([]string{fosite.DPoPJKTFormParameter})); err != nil {
 			return err
 		}
 		if refreshTokenSignature != "" {
-			if err := c.Storage.RefreshTokenStorage().CreateRefreshTokenSession(ctx, refreshTokenSignature, accessTokenSignature, requester.Sanitize([]string{})); err != nil {
+			if err := c.Storage.RefreshTokenStorage().CreateRefreshTokenSession(ctx, refreshTokenSignature, accessTokenSignature, requester.Sanitize([]string{fosite.DPoPJKTFormParameter})); err != nil {
 				return err
 			}
 		}
@@ -116,6 +130,12 @@ func (c *DeviceCodeTokenEndpointHandler) PopulateTokenEndpointResponse(ctx conte
 
 	lifeSpan := fosite.GetEffectiveLifespan(requester.GetClient(), c.getGrantType(requester), fosite.AccessToken, c.Config.GetAccessTokenLifespan(ctx))
 	responder.SetAccessToken(accessToken)
+	// The token type stays "bearer" even for DPoP-bound device codes, a
+	// deliberate deviation from RFC 9449 section 5: every other grant in
+	// this server issues bearer tokens and existing clients and resource
+	// servers key off that label. The binding contract is cnf.jkt in
+	// introspection (and the session extra claims), which a resource server
+	// must check before accepting the token.
 	responder.SetTokenType("bearer")
 	responder.SetExpiresIn(getExpiresIn(requester, fosite.AccessToken, lifeSpan, time.Now().UTC()))
 	responder.SetScopes(requester.GetGrantedScopes())
@@ -145,12 +165,25 @@ func (c *DeviceCodeTokenEndpointHandler) HandleTokenEndpointRequest(ctx context.
 		return errorsx.WithStack(err)
 	}
 
-	var ar fosite.DeviceRequester
-	if ar, err = c.session(ctx, requester, signature); err != nil {
-		if ar != nil && (errors.Is(err, fosite.ErrInvalidatedAuthorizeCode) || errors.Is(err, fosite.ErrInvalidatedDeviceCode)) {
-			return c.revokeTokens(ctx, requester.GetID())
-		}
+	ar, invalidated, err := c.loadSession(ctx, requester, signature)
+	if err != nil {
+		return err
+	}
 
+	// For a DPoP-bound code, verify the proof before disclosing anything
+	// about the code: not pending, denied or expired, and not even that it
+	// was already used. A wrong key gets the same generic invalid_grant as
+	// an unknown code, and the grant survives for the right key.
+	if err = c.verifyBinding(ctx, ar, code); err != nil {
+		return err
+	}
+
+	if invalidated {
+		return c.revokeTokens(ctx, requester.GetID())
+	}
+
+	// Only a verified poll learns the authorization state.
+	if err = checkUserCodeState(ar); err != nil {
 		return err
 	}
 
@@ -176,6 +209,13 @@ func (c *DeviceCodeTokenEndpointHandler) HandleTokenEndpointRequest(ctx context.
 	// the client MUST authenticate with the authorization server as described in Section 3.2.1.
 	requester.SetSession(ar.GetSession())
 	requester.SetID(ar.GetID())
+	if jkt := ar.GetRequestForm().Get(fosite.DPoPJKTFormParameter); jkt != "" {
+		// Overwrite any client-supplied value with the stored binding.
+		requester.GetRequestForm().Set(fosite.DPoPJKTFormParameter, jkt)
+		fosite.SetDPoPConfirmation(requester.GetSession(), jkt)
+	} else {
+		requester.GetRequestForm().Del(fosite.DPoPJKTFormParameter)
+	}
 
 	atLifespan := fosite.GetEffectiveLifespan(requester.GetClient(), c.getGrantType(requester), fosite.AccessToken, c.Config.GetAccessTokenLifespan(ctx))
 	requester.GetSession().SetExpiresAt(fosite.AccessToken, time.Now().UTC().Add(atLifespan).Round(time.Second))
@@ -243,37 +283,86 @@ func (c DeviceCodeTokenEndpointHandler) validateCode(ctx context.Context, reques
 	return nil
 }
 
-func (s DeviceCodeTokenEndpointHandler) session(ctx context.Context, requester fosite.AccessRequester, codeSignature string) (fosite.DeviceRequester, error) {
+// loadSession loads the device request without disclosing its state.
+// An unknown code is a generic invalid_grant with no hint or debug, byte
+// identical to the wrong-DPoP-key error, so polling is not an oracle for
+// code existence. An invalidated (already used) code is reported through
+// the invalidated return value, after the caller has verified any DPoP
+// binding, so replaying a used bound code without the key cannot trigger
+// token revocation.
+func (s DeviceCodeTokenEndpointHandler) loadSession(ctx context.Context, requester fosite.AccessRequester, codeSignature string) (fosite.DeviceRequester, bool, error) {
 	req, err := s.Storage.DeviceAuthStorage().GetDeviceCodeSession(ctx, codeSignature, requester.GetSession())
 
 	if err != nil && errors.Is(err, fosite.ErrInvalidatedDeviceCode) {
 		if req != nil {
-			return req, err
+			return req, true, nil
 		}
 
-		return req, fosite.ErrServerError.
+		return req, false, fosite.ErrServerError.
 			WithHint("Misconfigured code lead to an error that prohibited the OAuth 2.0 Framework from processing this request.").
 			WithDebug("\"GetDeviceCodeSession\" must return a value for \"fosite.Requester\" when returning \"ErrInvalidatedDeviceCode\".")
 	}
 
 	if err != nil && errors.Is(err, fosite.ErrNotFound) {
-		return nil, errorsx.WithStack(fosite.ErrInvalidGrant.WithWrap(err).WithDebug(err.Error()))
+		// The cause is for server-side logs only; it is not rendered.
+		return nil, false, errorsx.WithStack(fosite.ErrInvalidGrant.WithWrap(err))
 	}
 
 	if err != nil {
-		return nil, errorsx.WithStack(fosite.ErrServerError.WithWrap(err).WithDebug(err.Error()))
+		return nil, false, errorsx.WithStack(fosite.ErrServerError.WithWrap(err).WithDebug(err.Error()))
 	}
 
-	state := req.GetUserCodeState()
+	return req, false, nil
+}
 
-	if state == fosite.UserCodeUnused {
-		return nil, fosite.ErrAuthorizationPending
+// session loads the device request and checks its state. It is used by
+// PopulateTokenEndpointResponse, where the poll has already been verified.
+func (s DeviceCodeTokenEndpointHandler) session(ctx context.Context, requester fosite.AccessRequester, codeSignature string) (fosite.DeviceRequester, error) {
+	req, invalidated, err := s.loadSession(ctx, requester, codeSignature)
+	if err != nil {
+		return nil, err
 	}
-	if state == fosite.UserCodeRejected {
-		return nil, fosite.ErrAccessDenied
+	if invalidated {
+		return req, fosite.ErrInvalidatedDeviceCode
 	}
+	if err := checkUserCodeState(req); err != nil {
+		return nil, err
+	}
+	return req, nil
+}
 
-	return req, err
+func checkUserCodeState(req fosite.DeviceRequester) error {
+	switch req.GetUserCodeState() {
+	case fosite.UserCodeUnused:
+		return fosite.ErrAuthorizationPending
+	case fosite.UserCodeRejected:
+		return fosite.ErrAccessDenied
+	}
+	return nil
+}
+
+// verifyBinding requires a valid DPoP proof for every poll of a bound
+// device code, consuming the proof jti even when the poll then returns
+// authorization_pending. Unbound codes poll as before. The raw request is
+// read from the context, where the token endpoint handler puts it.
+func (c DeviceCodeTokenEndpointHandler) verifyBinding(ctx context.Context, ar fosite.DeviceRequester, code string) error {
+	jkt := ar.GetRequestForm().Get(fosite.DPoPJKTFormParameter)
+	if jkt == "" {
+		return nil
+	}
+	var headers []string
+	if req, ok := ctx.Value(fosite.RequestContextKey).(*http.Request); ok && req != nil {
+		headers = req.Header.Values(dpopHeader)
+	}
+	err := verifyProof(ctx, c.Storage, headers, proofExpectation{
+		htu:        issuerEndpoint(ctx, c.Config, tokenPath),
+		boundJKT:   jkt,
+		deviceCode: code,
+	}, time.Now().UTC())
+	if err != nil {
+		return mapProofError(err)
+	}
+	return nil
 }
 
 func (v DeviceCodeTokenEndpointHandler) validateGrantTypes(requester fosite.AccessRequester) error {

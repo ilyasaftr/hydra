@@ -66,6 +66,7 @@ var (
 	_ RevocationHandlersProvider                      = (*Config)(nil)
 	_ PushedAuthorizeRequestHandlersProvider          = (*Config)(nil)
 	_ PushedAuthorizeRequestConfigProvider            = (*Config)(nil)
+	_ DeviceDPoPRequiredClientsProvider               = (*Config)(nil)
 )
 
 type Config struct {
@@ -96,6 +97,11 @@ type Config struct {
 
 	// DeviceVerificationURL is the URL of the device verification endpoint, this is is included with the device code request responses
 	DeviceVerificationURL string
+
+	// DeviceDPoPRequiredClients lists client IDs that must send a dpop_jkt
+	// parameter at device authorization time, binding the device code to a
+	// DPoP key. Other clients may opt in by sending dpop_jkt.
+	DeviceDPoPRequiredClients []string
 
 	// HashCost sets the cost of the password hashing cost. Defaults to 12.
 	HashCost int
@@ -573,4 +579,10 @@ func (c *Config) GetUserCodeSymbols(ctx context.Context) []rune {
 		return []rune(randx.AlphaUpper)
 	}
 	return c.UserCodeSymbols
+}
+
+// GetDeviceDPoPRequiredClients returns the clients that must bind device
+// codes to a DPoP key.
+func (c *Config) GetDeviceDPoPRequiredClients(_ context.Context) []string {
+	return c.DeviceDPoPRequiredClients
 }

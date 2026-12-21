@@ -69,6 +69,15 @@ type OpenIDConnectClient interface {
 	// JWS [JWS] alg algorithm [JWA] that MUST be used for signing the JWT [JWT] used to authenticate the
 	// Client at the Token Endpoint for the private_key_jwt authentication method.
 	GetTokenEndpointAuthSigningAlgorithm() string
+
+	// GetIDTokenSignedResponseAlg returns the JWS alg the client
+	// advertised for ID tokens in its id_token_signed_response_alg
+	// metadata, or "" when it advertised nothing (the configured
+	// default, RS256 per OpenID Connect Dynamic Client
+	// Registration, then applies). This is the relying-party
+	// readiness gate: a client is only issued ID tokens signed
+	// with an algorithm it declared support for.
+	GetIDTokenSignedResponseAlg() string
 }
 
 // ResponseModeClient represents a client capable of handling response_mode
@@ -98,6 +107,7 @@ type DefaultOpenIDConnectClient struct {
 	RequestURIs                       []string            `json:"request_uris"`
 	RequestObjectSigningAlgorithm     string              `json:"request_object_signing_alg"`
 	TokenEndpointAuthSigningAlgorithm string              `json:"token_endpoint_auth_signing_alg"`
+	IDTokenSignedResponseAlg          string              `json:"id_token_signed_response_alg"`
 }
 
 type DefaultResponseModeClient struct {
@@ -183,6 +193,10 @@ func (c *DefaultOpenIDConnectClient) GetTokenEndpointAuthMethod() string {
 
 func (c *DefaultOpenIDConnectClient) GetRequestURIs() []string {
 	return c.RequestURIs
+}
+
+func (c *DefaultOpenIDConnectClient) GetIDTokenSignedResponseAlg() string {
+	return c.IDTokenSignedResponseAlg
 }
 
 func (c *DefaultResponseModeClient) GetResponseModes() []ResponseModeType {

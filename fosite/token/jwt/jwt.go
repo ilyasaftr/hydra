@@ -47,11 +47,20 @@ func (j *DefaultSigner) Generate(ctx context.Context, claims MapClaims, header M
 		return "", "", err
 	}
 
+	if pinned := SigningAlgorithmFromContext(ctx); pinned != "" {
+		if jwk, ok := key.(*jose.JSONWebKey); ok && jwk.Algorithm != pinned {
+			return "", "", errors.Errorf("signing key algorithm %q does not match the pinned signing algorithm %q", jwk.Algorithm, pinned)
+		}
+		if jwk, ok := key.(jose.JSONWebKey); ok && jwk.Algorithm != pinned {
+			return "", "", errors.Errorf("signing key algorithm %q does not match the pinned signing algorithm %q", jwk.Algorithm, pinned)
+		}
+	}
+
 	switch t := key.(type) {
 	case *jose.JSONWebKey:
-		return generateToken(claims, header, jose.SignatureAlgorithm(t.Algorithm), t)
+		return generateToken(claims, withKeyID(header, t.KeyID), jose.SignatureAlgorithm(t.Algorithm), t)
 	case jose.JSONWebKey:
-		return generateToken(claims, header, jose.SignatureAlgorithm(t.Algorithm), t)
+		return generateToken(claims, withKeyID(header, t.KeyID), jose.SignatureAlgorithm(t.Algorithm), t)
 	case *rsa.PrivateKey:
 		return generateToken(claims, header, jose.RS256, t)
 	case *ecdsa.PrivateKey:
@@ -156,6 +165,24 @@ func (j *DefaultSigner) Hash(ctx context.Context, in []byte) ([]byte, error) {
 // GetSigningMethodLength will return the length of the signing method
 func (j *DefaultSigner) GetSigningMethodLength(ctx context.Context) int {
 	return SHA256HashSize
+}
+
+// withKeyID returns a header whose kid is the signing key's ID.
+// The signing key is authoritative: a kid preset by an earlier
+// step (for example the newest key at consent time) must not
+// survive onto a token signed by a different key after rotation
+// or per-client algorithm selection, or relying parties look up
+// the wrong key in the JWKS.
+func withKeyID(header Mapper, kid string) Mapper {
+	if kid == "" || header == nil {
+		return header
+	}
+	merged := &Headers{Extra: map[string]interface{}{}}
+	for k, v := range header.ToMap() {
+		merged.Extra[k] = v
+	}
+	merged.Extra["kid"] = kid
+	return merged
 }
 
 func generateToken(claims MapClaims, header Mapper, signingMethod jose.SignatureAlgorithm, privateKey interface{}) (rawToken string, sig string, err error) {

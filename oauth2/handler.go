@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"net/url"
 	"reflect"
+	"slices"
 	"strings"
 	"time"
 
@@ -531,10 +532,24 @@ func dpopDiscoveryAlgs(ctx context.Context, c *config.DefaultProvider) []string 
 //	  x-ory-ratelimit-bucket: hydra-public-high
 func (h *Handler) discoverOidcConfiguration(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	key, err := h.r.OpenIDJWTSigner().GetPublicKey(ctx)
+	// Advertise every algorithm that is both allowlisted
+	// (oauth2.id_token_signing.allowed_algorithms) and backed by a
+	// signing key, so relying parties can opt in per client via
+	// id_token_signed_response_alg and never see an algorithm
+	// that would fail closed at issuance.
+	keyAlgs, err := h.r.OpenIDJWTSigner().GetSigningAlgorithms(ctx)
 	if err != nil {
 		h.r.Writer().WriteError(w, r, err)
 		return
+	}
+	signingAlgs := []string{}
+	for _, alg := range h.c.GetIDTokenSigningConfig(ctx).AllowedAlgorithms {
+		if slices.Contains(keyAlgs, alg) {
+			signingAlgs = append(signingAlgs, alg)
+		}
+	}
+	if len(signingAlgs) == 0 {
+		signingAlgs = keyAlgs
 	}
 	h.r.Writer().Write(w, r, &oidcConfiguration{
 		Issuer:                             h.c.IssuerURL(ctx).String(),
@@ -550,12 +565,12 @@ func (h *Handler) discoverOidcConfiguration(w http.ResponseWriter, r *http.Reque
 		ScopesSupported:                    h.c.OIDCDiscoverySupportedScope(ctx),
 		UserinfoEndpoint:                   h.c.OIDCDiscoveryUserinfoEndpoint(ctx).String(),
 		TokenEndpointAuthMethodsSupported:  []string{"client_secret_post", "client_secret_basic", "private_key_jwt", "none"},
-		IDTokenSigningAlgValuesSupported:   []string{key.Algorithm},
-		IDTokenSignedResponseAlg:           []string{key.Algorithm},
-		UserinfoSignedResponseAlg:          []string{key.Algorithm},
+		IDTokenSigningAlgValuesSupported:   signingAlgs,
+		IDTokenSignedResponseAlg:           signingAlgs,
+		UserinfoSignedResponseAlg:          signingAlgs,
 		GrantTypesSupported:                []string{"authorization_code", "implicit", "client_credentials", "refresh_token", "urn:ietf:params:oauth:grant-type:device_code"},
 		ResponseModesSupported:             []string{"query", "fragment", "form_post"},
-		UserinfoSigningAlgValuesSupported:  []string{"none", key.Algorithm},
+		UserinfoSigningAlgValuesSupported:  append([]string{"none"}, signingAlgs...),
 		RequestParameterSupported:          true,
 		RequestURIParameterSupported:       true,
 		RequireRequestURIRegistration:      true,
@@ -734,31 +749,19 @@ func (h *Handler) getOidcUserInfo(w http.ResponseWriter, r *http.Request) {
 	interim["aud"] = aud
 
 	if c.UserinfoSignedResponseAlg != "" && c.UserinfoSignedResponseAlg != "none" {
-		// The signed response uses the ID-token signing key, so the
-		// client's configured algorithm must equal that key's
-		// algorithm (RS256 for a legacy set, ML-DSA-44 after
-		// rotation); anything else is a misconfiguration, not a
-		// silently different signature.
-		signerKey, err := h.r.OpenIDJWTSigner().GetPublicKey(ctx)
-		if err != nil {
-			h.r.Writer().WriteError(w, r, err)
-			return
-		}
-		if c.UserinfoSignedResponseAlg != signerKey.Algorithm {
-			h.r.Writer().WriteError(w, r, errors.WithStack(fosite.ErrServerError.WithHintf("Unsupported userinfo signing algorithm '%s': the ID token signing key uses '%s'.", c.UserinfoSignedResponseAlg, signerKey.Algorithm)))
+		// Sign with the newest key for the algorithm the client
+		// configured; fail closed when the set has no such key
+		// instead of silently using a different algorithm.
+		if !slices.Contains(fosite.SigningAlgorithms, c.UserinfoSignedResponseAlg) {
+			h.r.Writer().WriteError(w, r, errors.WithStack(fosite.ErrServerError.WithHintf("Unsupported userinfo signing algorithm '%s'.", c.UserinfoSignedResponseAlg)))
 			return
 		}
 		interim["jti"] = uuid.New()
 		interim["iat"] = time.Now().Unix()
 
-		keyID, err := h.r.OpenIDJWTSigner().GetPublicKeyID(ctx)
-		if err != nil {
-			h.r.Writer().WriteError(w, r, err)
-			return
-		}
-
-		token, _, err := h.r.OpenIDJWTSigner().Generate(ctx, interim, &jwt.Headers{
-			Extra: map[string]interface{}{"kid": keyID},
+		signCtx := jwt.WithSigningAlgorithm(ctx, c.UserinfoSignedResponseAlg)
+		token, _, err := h.r.OpenIDJWTSigner().Generate(signCtx, interim, &jwt.Headers{
+			Extra: map[string]interface{}{},
 		})
 		if err != nil {
 			h.r.Writer().WriteError(w, r, err)

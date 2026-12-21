@@ -232,6 +232,19 @@ type Client struct {
 	// as a UTF-8 encoded JSON object using the application/json content-type.
 	UserinfoSignedResponseAlg string `json:"userinfo_signed_response_alg,omitempty" db:"userinfo_signed_response_alg" faker:"len=10"`
 
+	// OpenID Connect ID Token Signed Response Algorithm
+	//
+	// JWS alg algorithm the client advertised for ID tokens
+	// (id_token_signed_response_alg, OpenID Connect Dynamic Client
+	// Registration). This is the relying-party readiness gate: the
+	// client is only issued ID tokens signed with this algorithm,
+	// so a post-quantum algorithm such as ML-DSA-44 reaches only
+	// clients that declared they can verify it. Empty means the
+	// client advertised nothing and the configured default applies
+	// (oauth2.id_token_signing.default_algorithm, RS256 unless the
+	// operator changed it).
+	IDTokenSignedResponseAlg string `json:"id_token_signed_response_alg,omitempty" db:"id_token_signed_response_alg" faker:"-"`
+
 	// OAuth 2.0 Client Creation Date
 	//
 	// CreatedAt returns the timestamp of the client's creation.
@@ -525,6 +538,10 @@ func (c *Client) GetTokenEndpointAuthMethod() string {
 		return "client_secret_basic"
 	}
 	return c.TokenEndpointAuthMethod
+}
+
+func (c *Client) GetIDTokenSignedResponseAlg() string {
+	return c.IDTokenSignedResponseAlg
 }
 
 func (c *Client) GetRequestURIs() []string {

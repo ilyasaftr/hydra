@@ -19,6 +19,12 @@ type (
 	JWTSigner interface {
 		GetPublicKeyID(ctx context.Context) (string, error)
 		GetPublicKey(ctx context.Context) (jose.JSONWebKey, error)
+		// GetSigningAlgorithms returns the algorithms of the
+		// private keys in the set, newest key first, deduplicated.
+		// Discovery advertises the intersection with the operator
+		// allowlist, so an algorithm is only promised when a key
+		// for it actually exists.
+		GetSigningAlgorithms(ctx context.Context) ([]string, error)
 		jwt.Signer
 	}
 	DefaultJWTSigner struct {
@@ -48,9 +54,26 @@ func (j *DefaultJWTSigner) getKeys(ctx context.Context) (private *jose.JSONWebKe
 	// with alg ML-DSA-44, or hydra create jwk --alg ML-DSA-44). The
 	// newest private key signs (created_at DESC), and the old key
 	// stays in the JWKS for verification until it is deleted.
-	private, err = GetOrGenerateKeys(ctx, j.r, j.setID, string(jose.RS256))
+	//
+	// When the context pins a signing algorithm (the ID-token
+	// relying-party readiness gate, userinfo, back-channel
+	// logout), the newest private key with that algorithm signs
+	// instead: rotation within an algorithm is still
+	// newest-signs, and a set with no key for the pinned
+	// algorithm fails closed rather than silently signing with a
+	// different algorithm the relying party may not verify.
+	if alg := jwt.SigningAlgorithmFromContext(ctx); alg != "" {
+		private, err = j.getKeyForAlgorithm(ctx, alg)
+	} else {
+		private, err = GetOrGenerateKeys(ctx, j.r, j.setID, string(jose.RS256))
+	}
 	if err == nil {
 		return private, nil
+	}
+	if jwt.SigningAlgorithmFromContext(ctx) != "" {
+		// Already a fail-closed server error naming the pinned
+		// algorithm; do not mask it with the generic hint below.
+		return nil, err
 	}
 
 	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
@@ -88,4 +111,56 @@ func (j *DefaultJWTSigner) GetPublicKey(ctx context.Context) (jose.JSONWebKey, e
 
 func (j *DefaultJWTSigner) getPrivateKey(ctx context.Context) (any, error) {
 	return j.getKeys(ctx)
+}
+
+// getKeyForAlgorithm returns the newest private key in the set
+// whose algorithm is alg. A completely empty set auto-generates
+// only when alg is RS256 (the fresh-install default); any other
+// algorithm must be provisioned by the operator first, so a
+// misconfigured allowlist cannot silently mint post-quantum keys.
+func (j *DefaultJWTSigner) getKeyForAlgorithm(ctx context.Context, alg string) (*jose.JSONWebKey, error) {
+	keys, err := j.r.KeyManager().GetKeySet(ctx, j.setID)
+	if err != nil {
+		if alg == string(jose.RS256) {
+			return GetOrGenerateKeys(ctx, j.r, j.setID, alg)
+		}
+		return nil, errors.WithStack(fosite.ErrServerError.WithHintf("No signing key for algorithm %q exists in set %q; create one before issuing tokens with that algorithm.", alg, j.setID))
+	}
+	// GetKeySet returns keys newest first (created_at DESC), so
+	// the first match is the newest key for the algorithm.
+	for i := range keys.Keys {
+		if !keys.Keys[i].IsPublic() && keys.Keys[i].Algorithm == alg {
+			return &keys.Keys[i], nil
+		}
+	}
+	return nil, errors.WithStack(fosite.ErrServerError.WithHintf("No signing key for algorithm %q exists in set %q; create one before issuing tokens with that algorithm.", alg, j.setID))
+}
+
+func (j *DefaultJWTSigner) GetSigningAlgorithms(ctx context.Context) ([]string, error) {
+	// Ensure the set exists (fresh installs auto-generate RS256)
+	// so discovery never advertises an empty algorithm list.
+	if _, err := j.getKeys(ctx); err != nil {
+		return nil, err
+	}
+	keys, err := j.r.KeyManager().GetKeySet(ctx, j.setID)
+	if err != nil {
+		return nil, errors.WithStack(err)
+	}
+	var algs []string
+	for i := range keys.Keys {
+		if keys.Keys[i].IsPublic() || keys.Keys[i].Algorithm == "" {
+			continue
+		}
+		found := false
+		for _, alg := range algs {
+			if alg == keys.Keys[i].Algorithm {
+				found = true
+				break
+			}
+		}
+		if !found {
+			algs = append(algs, keys.Keys[i].Algorithm)
+		}
+	}
+	return algs, nil
 }

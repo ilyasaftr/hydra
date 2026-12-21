@@ -923,6 +923,28 @@
             }
           ]
         },
+        "id_token_signing": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "ID-token signing algorithm gate for external relying parties. A client only receives ID tokens (and back-channel logout tokens) signed with the algorithm it advertised in its id_token_signed_response_alg client metadata; clients that advertised nothing get default_algorithm. This lets post-quantum algorithms such as ML-DSA-44 roll out per relying party instead of breaking every client whose JOSE library cannot verify them yet. See docs/id-token-signing-rotation.md for the rotation runbook.",
+          "properties": {
+            "allowed_algorithms": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": ["RS256", "RS384", "RS512", "PS256", "PS384", "PS512", "ES256", "ES384", "ES512", "EdDSA", "ML-DSA-44", "ML-DSA-65", "ML-DSA-87"]
+              },
+              "default": ["RS256", "RS384", "RS512", "PS256", "PS384", "PS512", "ES256", "ES384", "ES512", "EdDSA", "ML-DSA-44", "ML-DSA-65", "ML-DSA-87"],
+              "description": "Operator allowlist of ID-token signing algorithms. An algorithm removed from this list is no longer issued to any client, including clients that advertised it; issuance then fails closed instead of substituting another algorithm. Discovery advertises the intersection of this list with the algorithms that have a signing key. Removing RS256 here is the final crypto-agility flip once every relying party advertises a post-quantum algorithm."
+            },
+            "default_algorithm": {
+              "type": "string",
+              "enum": ["RS256", "RS384", "RS512", "PS256", "PS384", "PS512", "ES256", "ES384", "ES512", "EdDSA", "ML-DSA-44", "ML-DSA-65", "ML-DSA-87"],
+              "default": "RS256",
+              "description": "Algorithm issued to clients that advertised no id_token_signed_response_alg. RS256 is the OpenID Connect Dynamic Client Registration default. The newest private key with the resolved algorithm signs; if the openid key set has no such key, issuance fails closed."
+            }
+          }
+        },
         "dpop": {
           "type": "object",
           "additionalProperties": false,

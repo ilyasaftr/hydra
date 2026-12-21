@@ -150,6 +150,77 @@ type DPoPConfigProvider interface {
 	GetDPoPConfig(ctx context.Context) DPoPConfig
 }
 
+// IDTokenSigningConfig is the external relying-party readiness gate
+// for ID-token signing algorithms (oauth2.id_token_signing.*).
+//
+// A client only receives an ID token signed with an algorithm it
+// advertised in its id_token_signed_response_alg client metadata
+// (OpenID Connect Dynamic Client Registration). Clients that
+// advertise nothing get DefaultAlgorithm, which is RS256 per the
+// registration spec, so a third-party RP whose JOSE library cannot
+// verify ML-DSA keeps working until it opts in. AllowedAlgorithms
+// is the operator allowlist: an algorithm removed from it is no
+// longer issued to any client, including clients that advertised
+// it, which is the crypto-agility flip once every RP is ready
+// (drop RS256) or if an algorithm must be retired in a hurry.
+// Issuance fails closed when the resolved algorithm is not
+// allowed or no signing key for it exists; it never silently
+// substitutes a different algorithm.
+type IDTokenSigningConfig struct {
+	AllowedAlgorithms []string
+	DefaultAlgorithm  string
+}
+
+// SigningAlgorithms lists every algorithm an ID-token signing key
+// can have, classical and post-quantum (ML-DSA, RFC 9964).
+var SigningAlgorithms = []string{
+	"RS256", "RS384", "RS512",
+	"PS256", "PS384", "PS512",
+	"ES256", "ES384", "ES512",
+	"EdDSA",
+	"ML-DSA-44", "ML-DSA-65", "ML-DSA-87",
+}
+
+// DefaultIDTokenSigningConfig returns the effective configuration
+// when no provider supplies one.
+func DefaultIDTokenSigningConfig() IDTokenSigningConfig {
+	return IDTokenSigningConfig{
+		AllowedAlgorithms: SigningAlgorithms,
+		DefaultAlgorithm:  "RS256",
+	}
+}
+
+// IDTokenSigningConfigProvider is optional: handlers type-assert
+// for it and use DefaultIDTokenSigningConfig when the config does
+// not implement it.
+type IDTokenSigningConfigProvider interface {
+	GetIDTokenSigningConfig(ctx context.Context) IDTokenSigningConfig
+}
+
+// ResolveIDTokenSigningAlgorithm applies the readiness gate: the
+// client's advertised algorithm wins, the configured default
+// applies when the client advertised nothing, and the result must
+// be on the operator allowlist.
+func ResolveIDTokenSigningAlgorithm(clientAlgorithm string, cfg IDTokenSigningConfig) (string, error) {
+	alg := clientAlgorithm
+	if alg == "" {
+		alg = cfg.DefaultAlgorithm
+	}
+	if alg == "" {
+		alg = "RS256"
+	}
+	allowed := cfg.AllowedAlgorithms
+	if len(allowed) == 0 {
+		allowed = SigningAlgorithms
+	}
+	for _, candidate := range allowed {
+		if candidate == alg {
+			return alg, nil
+		}
+	}
+	return "", ErrServerError.WithHintf("ID token signing algorithm %q is not allowed by oauth2.id_token_signing.allowed_algorithms; the client must advertise a supported algorithm in id_token_signed_response_alg.", alg)
+}
+
 // BCryptCostProvider returns the provider for configuring the BCrypt hash cost.
 type BCryptCostProvider interface {
 	// GetBCryptCost returns the BCrypt  hash cost.

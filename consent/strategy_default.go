@@ -708,11 +708,6 @@ func (s *defaultStrategy) executeBackChannelLogout(ctx context.Context, clients 
 			attribute.String("sid", sid)))
 	defer otelx.End(span, &err)
 
-	openIDKeyID, err := s.r.OpenIDJWTSigner().GetPublicKeyID(ctx)
-	if err != nil {
-		return err
-	}
-
 	type task struct {
 		url      string
 		token    string
@@ -728,7 +723,14 @@ func (s *defaultStrategy) executeBackChannelLogout(ctx context.Context, clients 
 		// s.r.ConsentManager().GetForcedObfuscatedLoginSession(context.Background(), subject, <missing>)
 		// sub := s.obfuscateSubjectIdentifier(c, subject, )
 
-		t, _, err := s.r.OpenIDJWTSigner().Generate(ctx, jwt.MapClaims{
+		// Logout tokens follow the same readiness gate as ID
+		// tokens: the algorithm the client advertised, or the
+		// configured default, signed by the newest key for it.
+		alg, err := fosite.ResolveIDTokenSigningAlgorithm(c.GetIDTokenSignedResponseAlg(), s.r.Config().GetIDTokenSigningConfig(ctx))
+		if err != nil {
+			return err
+		}
+		t, _, err := s.r.OpenIDJWTSigner().Generate(jwt.WithSigningAlgorithm(ctx, alg), jwt.MapClaims{
 			"iss":    s.r.Config().IssuerURL(ctx).String(),
 			"aud":    []string{c.ID},
 			"iat":    time.Now().UTC().Unix(),
@@ -736,7 +738,7 @@ func (s *defaultStrategy) executeBackChannelLogout(ctx context.Context, clients 
 			"events": map[string]struct{}{"http://schemas.openid.net/event/backchannel-logout": {}},
 			"sid":    sid,
 		}, &jwt.Headers{
-			Extra: map[string]interface{}{"kid": openIDKeyID},
+			Extra: map[string]interface{}{},
 		})
 		if err != nil {
 			return err

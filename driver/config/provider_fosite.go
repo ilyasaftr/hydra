@@ -120,7 +120,32 @@ var (
 	_ fosite.DeviceDPoPRequiredClientsProvider = (*DefaultProvider)(nil)
 	_ fosite.DPoPRequiredClientsProvider       = (*DefaultProvider)(nil)
 	_ fosite.DPoPConfigProvider                = (*DefaultProvider)(nil)
+	_ fosite.IDTokenSigningConfigProvider      = (*DefaultProvider)(nil)
 )
+
+// GetIDTokenSigningConfig reads the oauth2.id_token_signing.* block:
+// the relying-party readiness gate for ID-token signing algorithms.
+// A client receives ID tokens signed with the algorithm it
+// advertised in id_token_signed_response_alg; clients that
+// advertised nothing get default_algorithm (RS256 per OpenID
+// Connect Dynamic Client Registration, so third-party relying
+// parties that cannot verify ML-DSA keep working until they opt
+// in). allowed_algorithms is the operator allowlist and the
+// crypto-agility flip: removing an algorithm stops issuing it to
+// every client. Issuance fails closed when the resolved algorithm
+// is not allowed or no signing key for it exists.
+func (p *DefaultProvider) GetIDTokenSigningConfig(ctx context.Context) fosite.IDTokenSigningConfig {
+	provider := p.getProvider(ctx)
+	def := fosite.DefaultIDTokenSigningConfig()
+	cfg := fosite.IDTokenSigningConfig{
+		AllowedAlgorithms: provider.Strings(KeyIDTokenSigningAllowedAlgorithms),
+		DefaultAlgorithm:  provider.StringF(KeyIDTokenSigningDefaultAlgorithm, def.DefaultAlgorithm),
+	}
+	if len(cfg.AllowedAlgorithms) == 0 {
+		cfg.AllowedAlgorithms = def.AllowedAlgorithms
+	}
+	return cfg
+}
 
 // GetDPoPConfig reads the oauth2.dpop.* block. Defaults match
 // fosite.DefaultDPoPConfig: enabled (Klawu divergence from upstream's

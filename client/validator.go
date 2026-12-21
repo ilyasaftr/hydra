@@ -188,6 +188,10 @@ func (v *Validator) Validate(ctx context.Context, c *Client) error {
 		return errors.WithStack(ErrInvalidClientMetadata.WithHint("Field userinfo_signed_response_alg must be 'none' or a supported signing algorithm matching the ID token signing key algorithm."))
 	}
 
+	if c.IDTokenSignedResponseAlg != "" && !slices.Contains(fosite.SigningAlgorithms, c.IDTokenSignedResponseAlg) {
+		return errors.WithStack(ErrInvalidClientMetadata.WithHint("Field id_token_signed_response_alg must be a supported signing algorithm (RS256, RS384, RS512, PS256, PS384, PS512, ES256, ES384, ES512, EdDSA, ML-DSA-44, ML-DSA-65 or ML-DSA-87), or omitted for the configured default."))
+	}
+
 	redirs := make([]*url.URL, len(c.RedirectURIs))
 	for i, r := range c.RedirectURIs {
 		if strings.Contains(r, "#") {

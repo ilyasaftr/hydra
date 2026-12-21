@@ -228,6 +228,30 @@ func (h DefaultStrategy) GenerateIDToken(ctx context.Context, lifespan time.Dura
 	claims.Audience = stringslice.Unique(append(claims.Audience, requester.GetClient().GetID()))
 	claims.IssuedAt = time.Now().UTC()
 
+	// Relying-party readiness gate: pin the signing algorithm the
+	// client advertised (id_token_signed_response_alg), or the
+	// configured default when it advertised nothing. The gate is
+	// enforced whenever the config supplies it (Hydra always does)
+	// or the client advertised an algorithm; a standalone fosite
+	// deployment with neither keeps the historical newest-key
+	// behavior. A resolved algorithm outside the operator
+	// allowlist fails closed instead of silently substituting.
+	clientAlg := ""
+	if oidcClient, ok := requester.GetClient().(fosite.OpenIDConnectClient); ok {
+		clientAlg = oidcClient.GetIDTokenSignedResponseAlg()
+	}
+	if _, ok := h.Config.(fosite.IDTokenSigningConfigProvider); ok || clientAlg != "" {
+		cfg := fosite.DefaultIDTokenSigningConfig()
+		if provider, ok := h.Config.(fosite.IDTokenSigningConfigProvider); ok {
+			cfg = provider.GetIDTokenSigningConfig(ctx)
+		}
+		alg, err := fosite.ResolveIDTokenSigningAlgorithm(clientAlg, cfg)
+		if err != nil {
+			return "", errorsx.WithStack(err)
+		}
+		ctx = jwt.WithSigningAlgorithm(ctx, alg)
+	}
+
 	token, _, err = h.Signer.Generate(ctx, claims.ToMapClaims(), sess.IDTokenHeaders())
 	return token, err
 }

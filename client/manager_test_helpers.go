@@ -221,6 +221,7 @@ func TestHelperCreateGetUpdateDeleteClient(t1, t2 Storage) func(t *testing.T) {
 			AllowedCORSOrigins:                []string{"foo", "bar"},
 			RequestObjectSigningAlgorithm:     "rs256",
 			UserinfoSignedResponseAlg:         "RS256",
+			IDTokenSignedResponseAlg:          "ML-DSA-44",
 			CreatedAt:                         time.Now().Add(-time.Hour).Round(time.Second).UTC(),
 			UpdatedAt:                         time.Now().Add(-time.Minute).Round(time.Second).UTC(),
 			FrontChannelLogoutURI:             "http://fc-logout",
@@ -370,6 +371,7 @@ func compare(t *testing.T, expected *Client, actual fosite.Client) {
 		assert.EqualValues(t, expected.SecretExpiresAt, actual.SecretExpiresAt)
 		assert.EqualValues(t, expected.SectorIdentifierURI, actual.SectorIdentifierURI)
 		assert.EqualValues(t, expected.UserinfoSignedResponseAlg, actual.UserinfoSignedResponseAlg)
+		assert.EqualValues(t, expected.IDTokenSignedResponseAlg, actual.IDTokenSignedResponseAlg)
 		assert.EqualValues(t, expected.CreatedAt.UTC().Unix(), actual.CreatedAt.UTC().Unix())
 		// these values are not the same because of https://github.com/ory/pop/issues/591
 		//assert.EqualValues(t, expected.UpdatedAt.UTC().Unix(), actual.UpdatedAt.UTC().Unix(), "%s\n%s", expected.UpdatedAt.String(), actual.UpdatedAt.String())

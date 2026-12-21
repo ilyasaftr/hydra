@@ -22,7 +22,7 @@ var _ MappedNullable = &CreateJsonWebKeySet{}
 
 // CreateJsonWebKeySet Create JSON Web Key Set Request Body
 type CreateJsonWebKeySet struct {
-	// JSON Web Key Algorithm  The algorithm to be used for creating the key. Supports `RS256`, `ES256`, `ES512`, `HS512`, and `HS256`.
+	// JSON Web Key Algorithm  The algorithm to be used for creating the key. Supports `RS256`, `RS512`, `ES256`, `ES512`, `EdDSA`, `ML-DSA-44`, `ML-DSA-65`, `ML-DSA-87`, `HS512`, and `HS256`.
 	Alg string `json:"alg"`
 	// JSON Web Key ID  The Key ID of the key to be created.
 	Kid string `json:"kid"`

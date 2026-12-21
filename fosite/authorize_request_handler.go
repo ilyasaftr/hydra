@@ -108,25 +108,15 @@ func (f *Fosite) authorizeRequestParametersFromOpenIDConnectRequest(ctx context.
 		}
 
 		switch t.Method {
-		case jose.RS256, jose.RS384, jose.RS512:
-			key, err := f.findClientPublicJWK(ctx, oidcClient, t, true)
+		case jose.RS256, jose.RS384, jose.RS512,
+			jose.ES256, jose.ES384, jose.ES512,
+			jose.PS256, jose.PS384, jose.PS512,
+			jose.EdDSA,
+			jose.MLDSA44, jose.MLDSA65, jose.MLDSA87:
+			key, err := f.findClientPublicJWK(ctx, oidcClient, t)
 			if err != nil {
 				return nil, wrapSigningKeyFailure(
-					ErrInvalidRequestObject.WithHint("Unable to retrieve RSA signing key from OAuth 2.0 Client."), err)
-			}
-			return key, nil
-		case jose.ES256, jose.ES384, jose.ES512:
-			key, err := f.findClientPublicJWK(ctx, oidcClient, t, false)
-			if err != nil {
-				return nil, wrapSigningKeyFailure(
-					ErrInvalidRequestObject.WithHint("Unable to retrieve ECDSA signing key from OAuth 2.0 Client."), err)
-			}
-			return key, nil
-		case jose.PS256, jose.PS384, jose.PS512:
-			key, err := f.findClientPublicJWK(ctx, oidcClient, t, true)
-			if err != nil {
-				return nil, wrapSigningKeyFailure(
-					ErrInvalidRequestObject.WithHint("Unable to retrieve RSA signing key from OAuth 2.0 Client."), err)
+					ErrInvalidRequestObject.WithHint("Unable to retrieve signing key from OAuth 2.0 Client."), err)
 			}
 			return key, nil
 		default:

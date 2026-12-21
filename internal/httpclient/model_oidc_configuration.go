@@ -40,7 +40,7 @@ type OidcConfiguration struct {
 	CredentialsSupportedDraft00 []CredentialSupportedDraft00 `json:"credentials_supported_draft_00,omitempty"`
 	// OAuth 2.0 Device Authorization Endpoint URL
 	DeviceAuthorizationEndpoint string `json:"device_authorization_endpoint"`
-	// DPoP Signing Algorithms Supported  JSON array containing a list of the JWS signing algorithms (alg values) supported by this authorization server for DPoP proofs (RFC 9449). Clients may bind an authorization code or device code to a DPoP key by sending the dpop_jkt authorization request parameter; clients listed in the dpop_required_clients configuration must do so.
+	// DPoP Signing Algorithms Supported  JSON array containing a list of the JWS signing algorithms (alg values) supported by this authorization server for DPoP proofs (RFC 9449). Clients may bind an authorization code or device code to a DPoP key by sending the dpop_jkt authorization request parameter; clients listed in the dpop_required_clients configuration must do so. Only ML-DSA-44 proofs are accepted (oauth2.dpop.allowed_algorithms).
 	DpopSigningAlgValuesSupported []string `json:"dpop_signing_alg_values_supported,omitempty"`
 	// OpenID Connect End-Session Endpoint  URL at the OP to which an RP can perform a redirect to request that the End-User be logged out at the OP.
 	EndSessionEndpoint *string `json:"end_session_endpoint,omitempty"`

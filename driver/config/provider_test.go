@@ -616,3 +616,28 @@ func TestDPoPRequiredClients(t *testing.T) {
 		})
 	}
 }
+
+func TestDPoPConfig(t *testing.T) {
+	ctx := t.Context()
+
+	// Defaults: enabled, ML-DSA-44 only, 60s max age, 5s skew, jti.
+	p := newProvider(t)
+	cfg := p.GetDPoPConfig(ctx)
+	assert.True(t, cfg.Enabled)
+	assert.Equal(t, []string{"ML-DSA-44"}, cfg.AllowedAlgorithms)
+	assert.Equal(t, 60*time.Second, cfg.ProofMaxAge)
+	assert.Equal(t, 5*time.Second, cfg.ProofMaxSkew)
+	assert.Equal(t, "jti", cfg.ReplayProtection)
+
+	p = newProvider(t, configx.WithValues(map[string]any{
+		KeyDPoPEnabled:           false,
+		KeyDPoPAllowedAlgorithms: []string{"ML-DSA-44"},
+		KeyDPoPProofMaxAge:       "30s",
+		KeyDPoPProofMaxSkew:      "10s",
+		KeyDPoPReplayProtection:  "jti",
+	}))
+	cfg = p.GetDPoPConfig(ctx)
+	assert.False(t, cfg.Enabled)
+	assert.Equal(t, 30*time.Second, cfg.ProofMaxAge)
+	assert.Equal(t, 10*time.Second, cfg.ProofMaxSkew)
+}

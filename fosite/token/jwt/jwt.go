@@ -10,6 +10,7 @@ import (
 	"context"
 	"crypto"
 	"crypto/ecdsa"
+	"crypto/mldsa"
 	"crypto/rsa"
 	"crypto/sha256"
 	"strings"
@@ -55,6 +56,13 @@ func (j *DefaultSigner) Generate(ctx context.Context, claims MapClaims, header M
 		return generateToken(claims, header, jose.RS256, t)
 	case *ecdsa.PrivateKey:
 		return generateToken(claims, header, jose.ES256, t)
+	case *mldsa.PrivateKey:
+		alg := map[mldsa.Parameters]jose.SignatureAlgorithm{
+			mldsa.MLDSA44(): jose.MLDSA44,
+			mldsa.MLDSA65(): jose.MLDSA65,
+			mldsa.MLDSA87(): jose.MLDSA87,
+		}[t.PublicKey().Parameters()]
+		return generateToken(claims, header, alg, t)
 	case jose.OpaqueSigner:
 		switch tt := t.Public().Key.(type) {
 		case *rsa.PrivateKey:
@@ -70,6 +78,12 @@ func (j *DefaultSigner) Generate(ctx context.Context, claims MapClaims, header M
 				alg = t.Algs()[0]
 			}
 
+			return generateToken(claims, header, alg, t)
+		case *mldsa.PublicKey:
+			alg := jose.MLDSA44
+			if len(t.Algs()) > 0 {
+				alg = t.Algs()[0]
+			}
 			return generateToken(claims, header, alg, t)
 		default:
 			return "", "", errors.Errorf("unsupported private / public key pairs: %T, %T", t, tt)
@@ -95,6 +109,8 @@ func (j *DefaultSigner) Validate(ctx context.Context, token string) (string, err
 		return validateToken(token, t.PublicKey)
 	case *ecdsa.PrivateKey:
 		return validateToken(token, t.PublicKey)
+	case *mldsa.PrivateKey:
+		return validateToken(token, t.PublicKey())
 	case jose.OpaqueSigner:
 		return validateToken(token, t.Public().Key)
 	default:
@@ -118,6 +134,8 @@ func (j *DefaultSigner) Decode(ctx context.Context, token string) (*Token, error
 		return decodeToken(token, t.PublicKey)
 	case *ecdsa.PrivateKey:
 		return decodeToken(token, t.PublicKey)
+	case *mldsa.PrivateKey:
+		return decodeToken(token, t.PublicKey())
 	case jose.OpaqueSigner:
 		return decodeToken(token, t.Public().Key)
 	default:

@@ -284,11 +284,18 @@ func TestUserinfo(t *testing.T) {
 							Extra: map[string]interface{}{},
 						}
 
+						// The userinfo alg must match the ID token signing
+						// key: ES256 in software, RS256 under HSM.
+						keys, err := reg.KeyManager().GetKeySet(t.Context(), x.OpenIDConnectKeyName)
+						require.NoError(t, err)
+						signingKey, err := jwk.FindPrivateKey(keys)
+						require.NoError(t, err)
+
 						return fosite.AccessToken, &fosite.AccessRequest{
 							Request: fosite.Request{
 								Client: &client.Client{
 									ID:                        "foobar-client",
-									UserinfoSignedResponseAlg: "RS256",
+									UserinfoSignedResponseAlg: signingKey.Algorithm,
 								},
 								Session: session,
 							},

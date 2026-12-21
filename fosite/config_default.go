@@ -68,6 +68,7 @@ var (
 	_ PushedAuthorizeRequestConfigProvider            = (*Config)(nil)
 	_ DeviceDPoPRequiredClientsProvider               = (*Config)(nil)
 	_ DPoPRequiredClientsProvider                     = (*Config)(nil)
+	_ DPoPConfigProvider                              = (*Config)(nil)
 )
 
 type Config struct {
@@ -110,6 +111,15 @@ type Config struct {
 	// existing configurations keep requiring the binding, now on both
 	// endpoints.
 	DeviceDPoPRequiredClients []string
+
+	// DPoP is the oauth2.dpop.* block. The zero value means
+	// DefaultDPoPConfig; set DPoP.Enabled explicitly via
+	// DPoPEnabledSet when disabling, because a plain false is
+	// indistinguishable from unset.
+	DPoP DPoPConfig
+
+	// DPoPEnabledSet records that DPoP.Enabled was set explicitly.
+	DPoPEnabledSet bool
 
 	// HashCost sets the cost of the password hashing cost. Defaults to 12.
 	HashCost int
@@ -600,6 +610,29 @@ func (c *Config) GetDeviceDPoPRequiredClients(_ context.Context) []string {
 // DeviceDPoPRequiredClients, without duplicates.
 func (c *Config) GetDPoPRequiredClients(_ context.Context) []string {
 	return unionStrings(c.DPoPRequiredClients, c.DeviceDPoPRequiredClients)
+}
+
+// GetDPoPConfig returns the DPoP configuration with defaults applied
+// to unset fields.
+func (c *Config) GetDPoPConfig(_ context.Context) DPoPConfig {
+	cfg := c.DPoP
+	def := DefaultDPoPConfig()
+	if !c.DPoPEnabledSet {
+		cfg.Enabled = def.Enabled
+	}
+	if len(cfg.AllowedAlgorithms) == 0 {
+		cfg.AllowedAlgorithms = def.AllowedAlgorithms
+	}
+	if cfg.ProofMaxAge == 0 {
+		cfg.ProofMaxAge = def.ProofMaxAge
+	}
+	if cfg.ProofMaxSkew == 0 {
+		cfg.ProofMaxSkew = def.ProofMaxSkew
+	}
+	if cfg.ReplayProtection == "" {
+		cfg.ReplayProtection = def.ReplayProtection
+	}
+	return cfg
 }
 
 // unionStrings returns the elements of a and b without duplicates, in

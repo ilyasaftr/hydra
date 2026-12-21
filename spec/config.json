@@ -923,13 +923,71 @@
             }
           ]
         },
+        "dpop": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "Demonstrating Proof-of-Possession (DPoP, RFC 9449) configuration. The shape mirrors upstream Ory (oauth2.dpop.*). Klawu extensions in the same area: oauth2.dpop_required_clients (clients that must bind codes via the dpop_jkt parameter), the dpop_jkt binding itself, and the c_s256 proof claim. Those have no upstream equivalent and are kept as documented divergences.",
+          "properties": {
+            "enabled": {
+              "type": "boolean",
+              "default": true,
+              "description": "Enables DPoP proof verification and dpop_jkt code binding. Defaults to true in this fork (upstream defaults to false) because oauth2.dpop_required_clients binding is always-on here; disabling it rejects bound-code redemption and dpop_jkt parameters, and removes dpop_signing_alg_values_supported from discovery."
+            },
+            "allowed_algorithms": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "ML-DSA-44"
+                ]
+              },
+              "default": [
+                "ML-DSA-44"
+              ],
+              "description": "JWS algorithms accepted for DPoP proofs. Only ML-DSA-44 is supported: pure post-quantum proofs with an embedded AKP JWK (RFC 9964). ES256 was dropped in the dev phase, and ML-DSA-65/87 proofs exceed the 8 KiB proof header cap. Configuring any other algorithm fails proof verification closed."
+            },
+            "proof_max_age": {
+              "allOf": [
+                {
+                  "$ref": "#/definitions/duration"
+                }
+              ],
+              "default": "60s",
+              "description": "Maximum age of a DPoP proof, from its iat claim.",
+              "examples": [
+                "60s"
+              ]
+            },
+            "proof_max_skew": {
+              "allOf": [
+                {
+                  "$ref": "#/definitions/duration"
+                }
+              ],
+              "default": "5s",
+              "description": "How far a DPoP proof iat may lie in the future (client clock skew). Matches the upstream default of 5s; the CLI signs with its local clock, so a client machine more than this far ahead of the server fails verification until its clock is corrected or this value is raised.",
+              "examples": [
+                "5s"
+              ]
+            },
+            "replay_protection": {
+              "type": "string",
+              "enum": [
+                "jti",
+                "nonce"
+              ],
+              "default": "jti",
+              "description": "DPoP replay protection mode. Only jti (each proof jti is consumed once) is implemented; nonce is accepted by the schema for upstream shape parity but fails proof verification closed until server-issued nonces exist."
+            }
+          }
+        },
         "dpop_required_clients": {
           "type": "array",
           "items": {
             "type": "string"
           },
           "default": [],
-          "description": "Client IDs that must bind codes to a DPoP key by sending the dpop_jkt parameter (the base64url SHA-256 thumbprint of the client public key, RFC 9449 section 10) on the authorization request and at device authorization time. Redeeming a bound authorization code, and every poll of a bound device code, must then carry a valid ES256 DPoP proof from that key. Clients not listed may opt in by sending dpop_jkt and are then bound just the same. The legacy oauth2.device_authorization.dpop_required_clients key is unioned into this list.",
+          "description": "Client IDs that must bind codes to a DPoP key by sending the dpop_jkt parameter (the base64url SHA-256 thumbprint of the client public key, RFC 9449 section 10) on the authorization request and at device authorization time. Redeeming a bound authorization code, and every poll of a bound device code, must then carry a valid ML-DSA-44 DPoP proof from that key (see oauth2.dpop.allowed_algorithms). Clients not listed may opt in by sending dpop_jkt and are then bound just the same. The legacy oauth2.device_authorization.dpop_required_clients key is unioned into this list.",
           "examples": [
             [
               "klawu-cli"

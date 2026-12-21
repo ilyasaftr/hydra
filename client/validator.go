@@ -34,6 +34,9 @@ var supportedAuthTokenSigningAlgs = []string{
 	"ES256",
 	"ES384",
 	"ES512",
+	"ML-DSA-44",
+	"ML-DSA-65",
+	"ML-DSA-87",
 }
 
 func isSupportedAuthTokenSigningAlg(alg string) bool {
@@ -61,7 +64,7 @@ func (v *Validator) Validate(ctx context.Context, c *Client) error {
 			return errors.WithStack(ErrInvalidClientMetadata.WithHint("When token_endpoint_auth_method is 'private_key_jwt', either jwks or jwks_uri must be set."))
 		}
 		if c.TokenEndpointAuthSigningAlgorithm != "" && !isSupportedAuthTokenSigningAlg(c.TokenEndpointAuthSigningAlgorithm) {
-			return errors.WithStack(ErrInvalidClientMetadata.WithHint("Only RS256, RS384, RS512, PS256, PS384, PS512, ES256, ES384 and ES512 are supported as algorithms for private key authentication."))
+			return errors.WithStack(ErrInvalidClientMetadata.WithHint("Only RS256, RS384, RS512, PS256, PS384, PS512, ES256, ES384, ES512, ML-DSA-44, ML-DSA-65 and ML-DSA-87 are supported as algorithms for private key authentication."))
 		}
 	}
 
@@ -169,8 +172,20 @@ func (v *Validator) Validate(ctx context.Context, c *Client) error {
 		c.UserinfoSignedResponseAlg = "none"
 	}
 
-	if c.UserinfoSignedResponseAlg != "none" && c.UserinfoSignedResponseAlg != "RS256" {
-		return errors.WithStack(ErrInvalidClientMetadata.WithHint("Field userinfo_signed_response_alg can either be 'none' or 'RS256'."))
+	// Upstream rule: userinfo_signed_response_alg must be none or
+	// equal the ID-token signing key algorithm. The validator has no
+	// key access, so it admits the algorithms a signing key can have
+	// here and the userinfo handler enforces equality with the
+	// actual key at signing time.
+	if !slices.Contains([]string{
+		"none",
+		"RS256", "RS384", "RS512",
+		"PS256", "PS384", "PS512",
+		"ES256", "ES384", "ES512",
+		"EdDSA",
+		"ML-DSA-44", "ML-DSA-65", "ML-DSA-87",
+	}, c.UserinfoSignedResponseAlg) {
+		return errors.WithStack(ErrInvalidClientMetadata.WithHint("Field userinfo_signed_response_alg must be 'none' or a supported signing algorithm matching the ID token signing key algorithm."))
 	}
 
 	redirs := make([]*url.URL, len(c.RedirectURIs))

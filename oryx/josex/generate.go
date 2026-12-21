@@ -21,6 +21,7 @@ import (
 	"crypto/ecdsa"
 	"crypto/ed25519"
 	"crypto/elliptic"
+	"crypto/mldsa"
 	"crypto/rand"
 	"crypto/rsa"
 	"errors"
@@ -32,6 +33,10 @@ import (
 // NewSigningKey generates a keypair for corresponding SignatureAlgorithm.
 func NewSigningKey(alg jose.SignatureAlgorithm, bits int) (crypto.PublicKey, crypto.PrivateKey, error) {
 	switch alg {
+	case jose.MLDSA44, jose.MLDSA65, jose.MLDSA87:
+		if bits != 0 {
+			return nil, nil, errors.New("invalid ML-DSA key size, the parameter set fixes the key size")
+		}
 	case jose.ES256, jose.ES384, jose.ES512, jose.EdDSA:
 		keylen := map[jose.SignatureAlgorithm]int{
 			jose.ES256: 256,
@@ -51,6 +56,17 @@ func NewSigningKey(alg jose.SignatureAlgorithm, bits int) (crypto.PublicKey, cry
 		}
 	}
 	switch alg {
+	case jose.MLDSA44, jose.MLDSA65, jose.MLDSA87:
+		params := map[jose.SignatureAlgorithm]mldsa.Parameters{
+			jose.MLDSA44: mldsa.MLDSA44(),
+			jose.MLDSA65: mldsa.MLDSA65(),
+			jose.MLDSA87: mldsa.MLDSA87(),
+		}[alg]
+		key, err := mldsa.GenerateKey(params)
+		if err != nil {
+			return nil, nil, err
+		}
+		return key.PublicKey(), key, nil
 	case jose.ES256:
 		key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 		if err != nil {

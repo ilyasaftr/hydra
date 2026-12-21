@@ -119,7 +119,33 @@ func (p *DefaultProvider) GetUseLegacyErrorFormat(context.Context) bool {
 var (
 	_ fosite.DeviceDPoPRequiredClientsProvider = (*DefaultProvider)(nil)
 	_ fosite.DPoPRequiredClientsProvider       = (*DefaultProvider)(nil)
+	_ fosite.DPoPConfigProvider                = (*DefaultProvider)(nil)
 )
+
+// GetDPoPConfig reads the oauth2.dpop.* block. Defaults match
+// fosite.DefaultDPoPConfig: enabled (Klawu divergence from upstream's
+// false, because dpop_required_clients binding is always-on here),
+// allowed_algorithms [ML-DSA-44] (the only algorithm this build
+// verifies), proof_max_age 60s, proof_max_skew 5s, replay_protection
+// jti. The 5s skew matches upstream; the CLI signs with its local
+// clock, so a CLI machine more than 5s ahead of the server fails
+// proof verification until its clock is corrected (or this is raised
+// in configuration).
+func (p *DefaultProvider) GetDPoPConfig(ctx context.Context) fosite.DPoPConfig {
+	provider := p.getProvider(ctx)
+	def := fosite.DefaultDPoPConfig()
+	cfg := fosite.DPoPConfig{
+		Enabled:           provider.BoolF(KeyDPoPEnabled, def.Enabled),
+		AllowedAlgorithms: provider.Strings(KeyDPoPAllowedAlgorithms),
+		ProofMaxAge:       provider.DurationF(KeyDPoPProofMaxAge, def.ProofMaxAge),
+		ProofMaxSkew:      provider.DurationF(KeyDPoPProofMaxSkew, def.ProofMaxSkew),
+		ReplayProtection:  provider.StringF(KeyDPoPReplayProtection, def.ReplayProtection),
+	}
+	if len(cfg.AllowedAlgorithms) == 0 {
+		cfg.AllowedAlgorithms = def.AllowedAlgorithms
+	}
+	return cfg
+}
 
 // GetDeviceDPoPRequiredClients returns the legacy device-only list of
 // clients that must bind codes to a DPoP key

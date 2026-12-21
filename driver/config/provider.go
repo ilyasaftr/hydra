@@ -102,6 +102,11 @@ const (
 	KeyDeviceAuthTokenPollingInterval            = "oauth2.device_authorization.token_polling_interval" // #nosec G101
 	KeyDeviceDPoPRequiredClients                 = "oauth2.device_authorization.dpop_required_clients"
 	KeyDPoPRequiredClients                       = "oauth2.dpop_required_clients"
+	KeyDPoPEnabled                               = "oauth2.dpop.enabled"
+	KeyDPoPAllowedAlgorithms                     = "oauth2.dpop.allowed_algorithms"
+	KeyDPoPProofMaxAge                           = "oauth2.dpop.proof_max_age"
+	KeyDPoPProofMaxSkew                          = "oauth2.dpop.proof_max_skew"
+	KeyDPoPReplayProtection                      = "oauth2.dpop.replay_protection"
 	KeyDeviceAuthUserCodeEntropyPreset           = "oauth2.device_authorization.user_code.entropy_preset"
 	KeyDeviceAuthUserCodeLength                  = "oauth2.device_authorization.user_code.length"
 	KeyDeviceAuthUserCodeCharacterSet            = "oauth2.device_authorization.user_code.character_set"

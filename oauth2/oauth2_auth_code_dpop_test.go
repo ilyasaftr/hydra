@@ -6,9 +6,7 @@ package oauth2_test
 import (
 	"context"
 	"crypto"
-	"crypto/ecdsa"
-	"crypto/elliptic"
-	"crypto/rand"
+	"crypto/mldsa"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
@@ -104,10 +102,10 @@ func TestAuthCodeDPoPBinding(t *testing.T) {
 		},
 	)
 
-	newKey := func() (*ecdsa.PrivateKey, string) {
-		priv, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	newKey := func() (*mldsa.PrivateKey, string) {
+		priv, err := mldsa.GenerateKey(mldsa.MLDSA44())
 		require.NoError(t, err)
-		tp, err := (&jose.JSONWebKey{Key: &priv.PublicKey}).Thumbprint(crypto.SHA256)
+		tp, err := (&jose.JSONWebKey{Key: priv.PublicKey(), Algorithm: string(jose.MLDSA44)}).Thumbprint(crypto.SHA256)
 		require.NoError(t, err)
 		return priv, base64.RawURLEncoding.EncodeToString(tp)
 	}
@@ -115,7 +113,7 @@ func TestAuthCodeDPoPBinding(t *testing.T) {
 	thiefKey, thiefJKT := newKey()
 
 	jti := 0
-	proof := func(priv *ecdsa.PrivateKey, code string) string {
+	proof := func(priv *mldsa.PrivateKey, code string) string {
 		jti++
 		sum := sha256.Sum256([]byte(code))
 		payload, err := json.Marshal(map[string]interface{}{
@@ -127,9 +125,9 @@ func TestAuthCodeDPoPBinding(t *testing.T) {
 		})
 		require.NoError(t, err)
 		signer, err := jose.NewSigner(
-			jose.SigningKey{Algorithm: jose.ES256, Key: priv},
+			jose.SigningKey{Algorithm: jose.MLDSA44, Key: priv},
 			(&jose.SignerOptions{}).WithType("dpop+jwt").
-				WithHeader("jwk", jose.JSONWebKey{Key: &priv.PublicKey}),
+				WithHeader("jwk", jose.JSONWebKey{Key: priv.PublicKey(), Algorithm: string(jose.MLDSA44), Use: "sig"}),
 		)
 		require.NoError(t, err)
 		obj, err := signer.Sign(payload)
@@ -193,7 +191,7 @@ func TestAuthCodeDPoPBinding(t *testing.T) {
 		return res.StatusCode, gjson.ParseBytes(body)
 	}
 
-	// Discovery advertises ES256 on both well-known paths, whether or not
+	// Discovery advertises ML-DSA-44 on both well-known paths, whether or not
 	// any client is required to bind, because opt-in binding is honored.
 	for _, path := range []string{"/.well-known/openid-configuration", "/.well-known/oauth-authorization-server"} {
 		res, err := publicTS.Client().Get(publicTS.URL + path)
@@ -204,7 +202,7 @@ func TestAuthCodeDPoPBinding(t *testing.T) {
 		require.Equal(t, http.StatusOK, res.StatusCode, string(body))
 		algs := gjson.GetBytes(body, "dpop_signing_alg_values_supported").Array()
 		require.Len(t, algs, 1, string(body))
-		assert.Equal(t, "ES256", algs[0].Str)
+		assert.Equal(t, "ML-DSA-44", algs[0].Str)
 	}
 
 	// The required client cannot get an unbound, malformed or duplicate

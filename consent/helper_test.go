@@ -435,3 +435,48 @@ func TestCaseInsensitiveFilterParam(t *testing.T) {
 		})
 	}
 }
+
+func TestMatchAudiences(t *testing.T) {
+	for k, tc := range []struct {
+		granted, requested []string
+		expected           bool
+	}{
+		{granted: []string{"api"}, requested: []string{"api"}, expected: true},
+		{granted: []string{"api", "other"}, requested: []string{"api"}, expected: true},
+		{granted: []string{"api"}, requested: nil, expected: true},
+		{granted: nil, requested: nil, expected: true},
+		{granted: []string{"api"}, requested: []string{"api", "other"}, expected: false},
+		{granted: nil, requested: []string{"api"}, expected: false},
+		{granted: []string{"https://api.example.com"}, requested: []string{"https://api.example.com/admin"}, expected: false},
+		{granted: []string{"api"}, requested: []string{"api/"}, expected: false},
+	} {
+		t.Run(fmt.Sprintf("case=%d", k), func(t *testing.T) {
+			assert.Equal(t, tc.expected, matchAudiences(tc.granted, tc.requested))
+		})
+	}
+}
+
+func TestConsentVerifierClientMatches(t *testing.T) {
+	for k, tc := range []struct {
+		name     string
+		flow     string
+		expected string
+		url      string
+		form     url.Values
+		match    bool
+	}{
+		{name: "same client in query", flow: "client-a", expected: "client-a", url: "https://auth.example.com/oauth2/auth?client_id=client-a", match: true},
+		{name: "no client_id parameter", flow: "client-a", expected: "client-a", url: "https://auth.example.com/oauth2/auth", match: true},
+		{name: "cross client request", flow: "client-a", expected: "client-b", url: "https://auth.example.com/oauth2/auth?client_id=client-a", match: false},
+		{name: "query and body disagree", flow: "client-a", expected: "client-b", url: "https://auth.example.com/oauth2/auth?client_id=client-a", form: url.Values{"client_id": {"client-b", "client-a"}}, match: false},
+		{name: "duplicate query client_id", flow: "client-a", expected: "client-a", url: "https://auth.example.com/oauth2/auth?client_id=client-a&client_id=client-b", match: false},
+		{name: "empty expected client", flow: "client-a", expected: "", url: "https://auth.example.com/oauth2/auth?client_id=client-a", match: false},
+		{name: "empty flow client", flow: "", expected: "client-a", url: "https://auth.example.com/oauth2/auth", match: false},
+	} {
+		t.Run(fmt.Sprintf("case=%d/%s", k, tc.name), func(t *testing.T) {
+			r := httptest.NewRequest(http.MethodPost, tc.url, nil)
+			r.Form = tc.form
+			assert.Equal(t, tc.match, consentVerifierClientMatches(tc.flow, tc.expected, r))
+		})
+	}
+}

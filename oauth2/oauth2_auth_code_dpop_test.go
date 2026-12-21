@@ -331,6 +331,7 @@ func TestAuthCodeDPoPBinding(t *testing.T) {
 	optInCode := q.Get("code")
 	require.NotEmpty(t, optInCode, q.Encode())
 	status, body = exchange("other-app", optInCode, verifier, "", nil)
+	assert.Equal(t, http.StatusBadRequest, status)
 	assert.Equal(t, "invalid_dpop_proof", body.Get("error").Str, body.Raw)
 	status, body = exchange("other-app", optInCode, verifier, proof(deviceKey, optInCode), nil)
 	require.Equal(t, http.StatusOK, status, body.Raw)

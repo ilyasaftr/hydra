@@ -2036,9 +2036,7 @@ components:
       - challenge
       title: Contains information on an ongoing device grant request.
       type: object
-    JSONRawMessage:
-      title: "JSONRawMessage represents a json.RawMessage that works well with JSON,\
-        \ SQL, and Swagger."
+    JSONRawMessage: {}
     NullBool:
       nullable: true
       type: boolean
@@ -2076,6 +2074,15 @@ components:
           type: integer
       title: RFC6749ErrorJson is a helper struct for JSON encoding/decoding of RFC6749Error.
       type: object
+    RawMessage:
+      description: |-
+        It implements [Marshaler] and [Unmarshaler] and can
+        be used to delay JSON decoding or precompute a JSON encoding.
+      items:
+        format: uint8
+        type: integer
+      title: RawMessage is a raw encoded JSON value.
+      type: array
     Time:
       format: date-time
       type: string
@@ -2101,9 +2108,7 @@ components:
       type: object
     acceptOAuth2ConsentRequest:
       properties:
-        context:
-          title: "JSONRawMessage represents a json.RawMessage that works well with\
-            \ JSON, SQL, and Swagger."
+        context: {}
         grant_access_token_audience:
           description: GrantedAudience sets the audience the user authorized the client
             to use. Should be a subset of `requested_access_token_audience`.
@@ -2164,9 +2169,7 @@ components:
           items:
             type: string
           type: array
-        context:
-          title: "JSONRawMessage represents a json.RawMessage that works well with\
-            \ JSON, SQL, and Swagger."
+        context: {}
         extend_session_lifespan:
           description: |-
             Extend OAuth2 authentication session lifespan
@@ -2471,6 +2474,8 @@ components:
         nbf: 1
         token_use: token_use
         scope: scope
+        cnf:
+          jkt: jkt
         exp: 0
         iat: 6
         username: username
@@ -2497,6 +2502,8 @@ components:
             ID is a client identifier for the OAuth 2.0 client that
             requested this token.
           type: string
+        cnf:
+          $ref: "#/components/schemas/tokenConfirmation"
         exp:
           description: |-
             Expires at is an integer timestamp, measured in the number of seconds
@@ -3132,9 +3139,7 @@ components:
 
             A URL string referencing the client's logo.
           type: string
-        metadata:
-          title: "JSONRawMessage represents a json.RawMessage that works well with\
-            \ JSON, SQL, and Swagger."
+        metadata: {}
         owner:
           description: |-
             OAuth 2.0 Client Owner
@@ -3544,9 +3549,7 @@ components:
         consent_request_id:
           description: ConsentRequestID is the ID of the consent request.
           type: string
-        context:
-          title: "JSONRawMessage represents a json.RawMessage that works well with\
-            \ JSON, SQL, and Swagger."
+        context: {}
         login_challenge:
           description: |-
             LoginChallenge is the login challenge this consent challenge belongs to. It can be used to associate
@@ -3812,9 +3815,7 @@ components:
           description: ConsentRequestID is the identifier of the consent request that
             initiated this consent session.
           type: string
-        context:
-          title: "JSONRawMessage represents a json.RawMessage that works well with\
-            \ JSON, SQL, and Swagger."
+        context: {}
         grant_access_token_audience:
           description: |-
             Audience Granted
@@ -4262,6 +4263,9 @@ components:
         response_types_supported:
         - response_types_supported
         - response_types_supported
+        dpop_signing_alg_values_supported:
+        - dpop_signing_alg_values_supported
+        - dpop_signing_alg_values_supported
         request_uri_parameter_supported: true
         grant_types_supported:
         - grant_types_supported
@@ -4368,6 +4372,18 @@ components:
           description: OAuth 2.0 Device Authorization Endpoint URL
           example: https://playground.ory.sh/ory-hydra/public/oauth2/device/oauth
           type: string
+        dpop_signing_alg_values_supported:
+          description: |-
+            DPoP Signing Algorithms Supported
+
+            JSON array containing a list of the JWS signing algorithms (alg values)
+            supported by this authorization server for DPoP proofs (RFC 9449).
+            Clients may bind an authorization code or device code to a DPoP key
+            by sending the dpop_jkt authorization request parameter; clients
+            listed in the dpop_required_clients configuration must do so.
+          items:
+            type: string
+          type: array
         end_session_endpoint:
           description: |-
             OpenID Connect End-Session Endpoint
@@ -4724,6 +4740,16 @@ components:
           type: integer
       title: The request payload used to accept a login or consent request.
       type: object
+    tokenConfirmation:
+      example:
+        jkt: jkt
+      properties:
+        jkt:
+          description: JKT is the base64url SHA-256 thumbprint of the bound DPoP public
+            key.
+          type: string
+      title: Confirmation is the cnf claim of an introspected token.
+      type: object
     tokenPagination:
       properties:
         page_size:
@@ -4752,14 +4778,9 @@ components:
             The link header contains pagination links.
 
             For details on pagination please head over to the [pagination documentation](https://www.ory.com/docs/ecosystem/api-design#pagination).
-
-            in: header
           type: string
         x-total-count:
-          description: |-
-            The total number of clients.
-
-            in: header
+          description: The total number of clients.
           type: string
       type: object
     tokenPaginationRequestParameters:

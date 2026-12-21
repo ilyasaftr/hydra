@@ -26,6 +26,7 @@ import (
 	"github.com/ory/hydra/v2/driver/config"
 	"github.com/ory/hydra/v2/flow"
 	"github.com/ory/hydra/v2/fosite"
+	"github.com/ory/hydra/v2/fosite/handler/dpop"
 	"github.com/ory/hydra/v2/fosite/handler/openid"
 	"github.com/ory/hydra/v2/fosite/token/jwt"
 	"github.com/ory/hydra/v2/x"
@@ -451,6 +452,15 @@ type oidcConfiguration struct {
 	// by this authorization server.
 	CodeChallengeMethodsSupported []string `json:"code_challenge_methods_supported"`
 
+	// DPoP Signing Algorithms Supported
+	//
+	// JSON array containing a list of the JWS signing algorithms (alg values)
+	// supported by this authorization server for DPoP proofs (RFC 9449).
+	// Clients may bind an authorization code or device code to a DPoP key
+	// by sending the dpop_jkt authorization request parameter; clients
+	// listed in the dpop_required_clients configuration must do so.
+	DPoPSigningAlgValuesSupported []string `json:"dpop_signing_alg_values_supported"`
+
 	// OpenID Connect Verifiable Credentials Endpoint
 	//
 	// Contains the URL of the Verifiable Credentials Endpoint.
@@ -546,7 +556,12 @@ func (h *Handler) discoverOidcConfiguration(w http.ResponseWriter, r *http.Reque
 		EndSessionEndpoint:                     urlx.AppendPaths(h.c.IssuerURL(ctx), LogoutPath).String(),
 		RequestObjectSigningAlgValuesSupported: []string{"none", "RS256", "ES256"},
 		CodeChallengeMethodsSupported:          []string{"plain", "S256"},
-		CredentialsEndpointDraft00:             h.c.CredentialsEndpointURL(ctx).String(),
+		// Always advertised: dpop_jkt binding is honored opt-in for every
+		// client, not only for the clients required to use it, so the
+		// capability exists whether or not any client is configured as
+		// required.
+		DPoPSigningAlgValuesSupported: []string{"ES256"},
+		CredentialsEndpointDraft00:    h.c.CredentialsEndpointURL(ctx).String(),
 		CredentialsSupportedDraft00: []CredentialSupportedDraft00{{
 			Format:                               "jwt_vc_json",
 			Types:                                []string{"VerifiableCredential", "UserInfoCredential"},
@@ -1311,6 +1326,20 @@ func (h *Handler) oAuth2Authorize(w http.ResponseWriter, r *http.Request) {
 
 	authorizeRequest, err := h.r.OAuth2Provider().NewAuthorizeRequest(ctx, r)
 	if err != nil {
+		x.LogError(r, err, h.r.Logger())
+		h.writeAuthorizeError(w, r, authorizeRequest, err)
+		return
+	}
+
+	// Validate the DPoP binding parameter before login and consent, so a
+	// client that must bind its authorization code to a DPoP key (or one
+	// sending a malformed dpop_jkt) fails fast instead of after consent.
+	// The binding itself travels with the authorization request: the
+	// consent flow stores the original request URL, query included, and
+	// reconstructs the request from it after consent, and the code
+	// session persists dpop_jkt through the sanitation allowlist. The
+	// fosite authorize handlers validate it again at issuance.
+	if err := dpop.ValidateAuthorizeBinding(ctx, h.c, authorizeRequest); err != nil {
 		x.LogError(r, err, h.r.Logger())
 		h.writeAuthorizeError(w, r, authorizeRequest, err)
 		return

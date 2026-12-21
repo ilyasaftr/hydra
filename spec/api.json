@@ -108,9 +108,7 @@
         "title": "Contains information on an ongoing device grant request.",
         "type": "object"
       },
-      "JSONRawMessage": {
-        "title": "JSONRawMessage represents a json.RawMessage that works well with JSON, SQL, and Swagger."
-      },
+      "JSONRawMessage": {},
       "NullBool": {
         "nullable": true,
         "type": "boolean"
@@ -160,6 +158,15 @@
         },
         "title": "RFC6749ErrorJson is a helper struct for JSON encoding/decoding of RFC6749Error.",
         "type": "object"
+      },
+      "RawMessage": {
+        "description": "It implements [Marshaler] and [Unmarshaler] and can\nbe used to delay JSON decoding or precompute a JSON encoding.",
+        "items": {
+          "format": "uint8",
+          "type": "integer"
+        },
+        "title": "RawMessage is a raw encoded JSON value.",
+        "type": "array"
       },
       "Time": {
         "format": "date-time",
@@ -494,6 +501,9 @@
           "client_id": {
             "description": "ID is a client identifier for the OAuth 2.0 client that\nrequested this token.",
             "type": "string"
+          },
+          "cnf": {
+            "$ref": "#/components/schemas/tokenConfirmation"
           },
           "exp": {
             "description": "Expires at is an integer timestamp, measured in the number of seconds\nsince January 1 1970 UTC, indicating when this token will expire.",
@@ -1339,6 +1349,13 @@
             "example": "https://playground.ory.sh/ory-hydra/public/oauth2/device/oauth",
             "type": "string"
           },
+          "dpop_signing_alg_values_supported": {
+            "description": "DPoP Signing Algorithms Supported\n\nJSON array containing a list of the JWS signing algorithms (alg values)\nsupported by this authorization server for DPoP proofs (RFC 9449).\nClients may bind an authorization code or device code to a DPoP key\nby sending the dpop_jkt authorization request parameter; clients\nlisted in the dpop_required_clients configuration must do so.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "end_session_endpoint": {
             "description": "OpenID Connect End-Session Endpoint\n\nURL at the OP to which an RP can perform a redirect to request that the End-User be logged out at the OP.",
             "type": "string"
@@ -1594,6 +1611,16 @@
         "title": "The request payload used to accept a login or consent request.",
         "type": "object"
       },
+      "tokenConfirmation": {
+        "properties": {
+          "jkt": {
+            "description": "JKT is the base64url SHA-256 thumbprint of the bound DPoP public key.",
+            "type": "string"
+          }
+        },
+        "title": "Confirmation is the cnf claim of an introspected token.",
+        "type": "object"
+      },
       "tokenPagination": {
         "properties": {
           "page_size": {
@@ -1614,11 +1641,11 @@
       "tokenPaginationHeaders": {
         "properties": {
           "link": {
-            "description": "The link header contains pagination links.\n\nFor details on pagination please head over to the [pagination documentation](https://www.ory.com/docs/ecosystem/api-design#pagination).\n\nin: header",
+            "description": "The link header contains pagination links.\n\nFor details on pagination please head over to the [pagination documentation](https://www.ory.com/docs/ecosystem/api-design#pagination).",
             "type": "string"
           },
           "x-total-count": {
-            "description": "The total number of clients.\n\nin: header",
+            "description": "The total number of clients.",
             "type": "string"
           }
         },

@@ -49,6 +49,7 @@ docs/OidcConfiguration.md
 docs/OidcUserInfo.md
 docs/RFC6749ErrorJson.md
 docs/RejectOAuth2Request.md
+docs/TokenConfirmation.md
 docs/TokenPagination.md
 docs/TokenPaginationHeaders.md
 docs/TokenPaginationRequestParameters.md
@@ -100,6 +101,7 @@ model_oidc_configuration.go
 model_oidc_user_info.go
 model_reject_o_auth2_request.go
 model_rfc6749_error_json.go
+model_token_confirmation.go
 model_token_pagination.go
 model_token_pagination_headers.go
 model_token_pagination_request_parameters.go

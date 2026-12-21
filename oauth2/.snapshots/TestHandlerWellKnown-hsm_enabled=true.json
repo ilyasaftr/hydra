@@ -36,6 +36,9 @@
     }
   ],
   "device_authorization_endpoint": "http://hydra.localhost/oauth2/device/auth",
+  "dpop_signing_alg_values_supported": [
+    "ES256"
+  ],
   "end_session_endpoint": "http://hydra.localhost/oauth2/sessions/logout",
   "frontchannel_logout_session_supported": true,
   "frontchannel_logout_supported": true,

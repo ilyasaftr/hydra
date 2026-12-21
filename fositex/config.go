@@ -154,7 +154,9 @@ func (c *Config) GetOmitRedirectScopeParam(context.Context) bool {
 }
 
 func (c *Config) GetSanitationWhiteList(context.Context) []string {
-	return []string{"code", "redirect_uri"}
+	// dpop_jkt must persist with the authorization code session so the
+	// token exchange can require a DPoP proof from the bound key.
+	return []string{"code", "redirect_uri", fosite.DPoPJKTFormParameter}
 }
 
 func (c *Config) GetEnablePKCEPlainChallengeMethod(context.Context) bool {

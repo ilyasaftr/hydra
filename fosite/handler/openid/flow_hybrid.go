@@ -10,6 +10,7 @@ import (
 	"github.com/ory/x/errorsx"
 
 	"github.com/ory/hydra/v2/fosite"
+	"github.com/ory/hydra/v2/fosite/handler/dpop"
 	"github.com/ory/hydra/v2/fosite/handler/oauth2"
 	"github.com/ory/hydra/v2/fosite/token/jwt"
 )
@@ -40,6 +41,14 @@ func (c *OpenIDConnectHybridHandler) HandleAuthorizeEndpointRequest(ctx context.
 	}
 
 	ar.SetDefaultResponseMode(fosite.ResponseModeFragment)
+
+	// Same dpop_jkt validation as the code flow. The code issued below
+	// persists the binding through the sanitation allowlist, and an
+	// implicit token issued alongside it records cnf.jkt, so a required
+	// client cannot obtain unbound tokens through the hybrid flow.
+	if err := dpop.ValidateAuthorizeBinding(ctx, c.AuthorizeExplicitGrantHandler.Config, ar); err != nil {
+		return err
+	}
 
 	// Disabled because this is already handled at the authorize_request_handler
 	//if ar.GetResponseTypes().Matches("token") && !ar.GetClient().GetResponseTypes().Has("token") {

@@ -4,11 +4,13 @@
 package fosite
 
 // DPoPJKTFormParameter is the form parameter that carries the DPoP key
-// thumbprint (RFC 9449 "jkt") a device code is bound to. It is set by the
-// client at device authorization time and, after a verified poll, copied by
-// the server into the stored token request form so that introspection and
-// refresh can retain the binding. Clients must not be trusted to set it on
-// token requests; handlers overwrite it from the stored device request.
+// thumbprint (RFC 9449 "jkt") a code is bound to. It is set by the client
+// at authorization time (the authorization request for the code flow, the
+// device authorization request for the device flow), persisted with the
+// code session, and after a verified redemption copied by the server into
+// the stored token request form so that introspection and refresh can
+// retain the binding. Clients must not be trusted to set it on token
+// requests; handlers overwrite it from the stored code request.
 const DPoPJKTFormParameter = "dpop_jkt"
 
 // SetDPoPConfirmation records the DPoP confirmation claim (cnf.jkt, RFC 9449

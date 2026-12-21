@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/ory/hydra/v2/fosite"
+	"github.com/ory/hydra/v2/fosite/handler/dpop"
 	"github.com/ory/x/errorsx"
 
 	"github.com/pkg/errors"
@@ -34,6 +35,15 @@ func (c *AuthorizeExplicitGrantHandler) HandleTokenEndpointRequest(ctx context.C
 				WithDebug("GetAuthorizeCodeSession must return a value for \"fosite.Requester\" when returning \"ErrInvalidatedAuthorizeCode\".")
 		}
 
+		// For a DPoP-bound code, verify the proof before disclosing that
+		// the code was already used and before revoking anything: a
+		// replay without the bound key gets the generic invalid_grant
+		// and must not revoke the tokens the legitimate redemption
+		// issued (mirrors the device flow hardening).
+		if err := c.verifyBinding(ctx, authorizeRequest, code); err != nil {
+			return err
+		}
+
 		// If an authorize code is used twice, we revoke all refresh and access tokens associated with this request.
 		reqID := authorizeRequest.GetID()
 		hint := "The authorization code has already been used."
@@ -48,9 +58,25 @@ func (c *AuthorizeExplicitGrantHandler) HandleTokenEndpointRequest(ctx context.C
 		}
 		return errorsx.WithStack(fosite.ErrInvalidGrant.WithHint(hint).WithDebug(debug))
 	} else if err != nil && errors.Is(err, fosite.ErrNotFound) {
-		return errorsx.WithStack(fosite.ErrInvalidGrant.WithWrap(err).WithDebug(err.Error()))
+		// Generic invalid_grant with no hint or debug, byte identical to
+		// the wrong-DPoP-key error, so the token endpoint is not an
+		// oracle for code existence. The cause is for server-side logs
+		// only; it is not rendered.
+		return errorsx.WithStack(fosite.ErrInvalidGrant.WithWrap(err))
 	} else if err != nil {
 		return errorsx.WithStack(fosite.ErrServerError.WithWrap(err).WithDebug(err.Error()))
+	}
+
+	// For a DPoP-bound code, verify the proof before disclosing anything
+	// about the code (expiry, client or redirect mismatch) and before
+	// anything that consumes it. This handler runs before the PKCE
+	// handler, which deletes the PKCE session, and the code itself is
+	// only invalidated in PopulateTokenEndpointResponse, so a missing,
+	// malformed, replayed or wrong-key proof leaves both the code and
+	// the PKCE session intact for a retry with a fresh proof. PKCE is
+	// still enforced afterwards by the PKCE handler.
+	if err := c.verifyBinding(ctx, authorizeRequest, code); err != nil {
+		return err
 	}
 
 	// The authorization server MUST verify that the authorization code is valid
@@ -65,9 +91,9 @@ func (c *AuthorizeExplicitGrantHandler) HandleTokenEndpointRequest(ctx context.C
 	// Override audiences
 	request.SetRequestedAudience(authorizeRequest.GetRequestedAudience())
 
-	// The authorization server MUST ensure that the authorization code was issued to the authenticated
-	// confidential client, or if the client is public, ensure that the
-	// code was issued to "client_id" in the request,
+	// The authorization server MUST ensure that
+	// the authorization code was issued to the authenticated confidential client,
+	// or if the client is public, ensure that the code was issued to "client_id" in the request,
 	if authorizeRequest.GetClient().GetID() != request.GetClient().GetID() {
 		return errorsx.WithStack(fosite.ErrInvalidGrant.WithHint("The OAuth 2.0 Client ID from this request does not match the one from the authorize request."))
 	}
@@ -81,13 +107,24 @@ func (c *AuthorizeExplicitGrantHandler) HandleTokenEndpointRequest(ctx context.C
 		return errorsx.WithStack(fosite.ErrInvalidGrant.WithHint("The \"redirect_uri\" from this request does not match the one from the authorize request."))
 	}
 
-	// Checking of POST client_id skipped, because:
-	// If the client type is confidential or the client was issued client
-	// credentials (or assigned other authentication requirements), the
-	// client MUST authenticate with the authorization server as described
+	// Checking of POST client_id skipped, because
+	// if the client type is confidential or the client was issued client
+	// credentials (or assigned other authentication requirements),
+	// the client MUST authenticate with the authorization server as described
 	// in Section 3.2.1.
 	request.SetSession(authorizeRequest.GetSession())
 	request.SetID(authorizeRequest.GetID())
+
+	// Persist the DPoP binding with the issued tokens: overwrite any
+	// client-supplied dpop_jkt with the stored binding (or drop it for
+	// an unbound code, so a token request cannot invent a binding), and
+	// record cnf.jkt in the session extra claims.
+	if jkt := authorizeRequest.GetRequestForm().Get(fosite.DPoPJKTFormParameter); jkt != "" {
+		request.GetRequestForm().Set(fosite.DPoPJKTFormParameter, jkt)
+		fosite.SetDPoPConfirmation(request.GetSession(), jkt)
+	} else {
+		request.GetRequestForm().Del(fosite.DPoPJKTFormParameter)
+	}
 
 	atLifespan := fosite.GetEffectiveLifespan(request.GetClient(), fosite.GrantTypeAuthorizationCode, fosite.AccessToken, c.Config.GetAccessTokenLifespan(ctx))
 	request.GetSession().SetExpiresAt(fosite.AccessToken, time.Now().UTC().Add(atLifespan).Round(time.Second))
@@ -98,6 +135,14 @@ func (c *AuthorizeExplicitGrantHandler) HandleTokenEndpointRequest(ctx context.C
 	}
 
 	return nil
+}
+
+// verifyBinding requires a valid DPoP proof for redeeming a bound
+// authorization code. Unbound codes redeem as before. The raw request is
+// read from the context, where the token endpoint handler puts it.
+func (c *AuthorizeExplicitGrantHandler) verifyBinding(ctx context.Context, authorizeRequest fosite.Requester, code string) error {
+	return dpop.VerifyBoundCode(ctx, c.Storage, c.Config,
+		authorizeRequest.GetRequestForm().Get(fosite.DPoPJKTFormParameter), code)
 }
 
 func canIssueRefreshToken(ctx context.Context, c *AuthorizeExplicitGrantHandler, request fosite.Requester) bool {
@@ -128,6 +173,19 @@ func (c *AuthorizeExplicitGrantHandler) PopulateTokenEndpointResponse(ctx contex
 		return errorsx.WithStack(fosite.ErrInvalidRequest.WithWrap(err).WithDebug(err.Error()))
 	}
 
+	// The DPoP proof was already verified and its jti consumed in
+	// HandleTokenEndpointRequest, which always runs before this in the
+	// token endpoint flow; verifying again here would reject the same
+	// proof as a replay. This reload only re-checks the code state and
+	// re-asserts the binding after any token hook ran, so a hook cannot
+	// silently drop it from the issued tokens.
+	if jkt := authorizeRequest.GetRequestForm().Get(fosite.DPoPJKTFormParameter); jkt != "" {
+		requester.GetRequestForm().Set(fosite.DPoPJKTFormParameter, jkt)
+		fosite.SetDPoPConfirmation(requester.GetSession(), jkt)
+	} else {
+		requester.GetRequestForm().Del(fosite.DPoPJKTFormParameter)
+	}
+
 	for _, scope := range authorizeRequest.GetGrantedScopes() {
 		requester.GrantScope(scope)
 	}
@@ -153,11 +211,11 @@ func (c *AuthorizeExplicitGrantHandler) PopulateTokenEndpointResponse(ctx contex
 		if err := c.Storage.AuthorizeCodeStorage().InvalidateAuthorizeCodeSession(ctx, code, signature); err != nil {
 			return err
 		}
-		if err := c.Storage.AccessTokenStorage().CreateAccessTokenSession(ctx, accessSignature, requester.Sanitize([]string{})); err != nil {
+		if err := c.Storage.AccessTokenStorage().CreateAccessTokenSession(ctx, accessSignature, requester.Sanitize([]string{fosite.DPoPJKTFormParameter})); err != nil {
 			return err
 		}
 		if refreshSignature != "" {
-			if err := c.Storage.RefreshTokenStorage().CreateRefreshTokenSession(ctx, refreshSignature, accessSignature, requester.Sanitize([]string{})); err != nil {
+			if err := c.Storage.RefreshTokenStorage().CreateRefreshTokenSession(ctx, refreshSignature, accessSignature, requester.Sanitize([]string{fosite.DPoPJKTFormParameter})); err != nil {
 				return err
 			}
 		}
@@ -176,6 +234,8 @@ func (c *AuthorizeExplicitGrantHandler) PopulateTokenEndpointResponse(ctx contex
 	}
 
 	responder.SetAccessToken(access)
+	// token_type stays "bearer" even for DPoP-bound codes; see the profile
+	// note in handler/dpop.
 	responder.SetTokenType("bearer")
 	atLifespan := fosite.GetEffectiveLifespan(requester.GetClient(), fosite.GrantTypeAuthorizationCode, fosite.AccessToken, c.Config.GetAccessTokenLifespan(ctx))
 	responder.SetExpiresIn(getExpiresIn(requester, fosite.AccessToken, atLifespan, time.Now().UTC()))

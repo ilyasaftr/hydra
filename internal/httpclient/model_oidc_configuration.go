@@ -40,6 +40,8 @@ type OidcConfiguration struct {
 	CredentialsSupportedDraft00 []CredentialSupportedDraft00 `json:"credentials_supported_draft_00,omitempty"`
 	// OAuth 2.0 Device Authorization Endpoint URL
 	DeviceAuthorizationEndpoint string `json:"device_authorization_endpoint"`
+	// DPoP Signing Algorithms Supported  JSON array containing a list of the JWS signing algorithms (alg values) supported by this authorization server for DPoP proofs (RFC 9449). Clients may bind an authorization code or device code to a DPoP key by sending the dpop_jkt authorization request parameter; clients listed in the dpop_required_clients configuration must do so.
+	DpopSigningAlgValuesSupported []string `json:"dpop_signing_alg_values_supported,omitempty"`
 	// OpenID Connect End-Session Endpoint  URL at the OP to which an RP can perform a redirect to request that the End-User be logged out at the OP.
 	EndSessionEndpoint *string `json:"end_session_endpoint,omitempty"`
 	// OpenID Connect Front-Channel Logout Session Required  Boolean value specifying whether the OP can pass iss (issuer) and sid (session ID) query parameters to identify the RP session with the OP when the frontchannel_logout_uri is used. If supported, the sid Claim is also included in ID Tokens issued by the OP.
@@ -387,6 +389,38 @@ func (o *OidcConfiguration) GetDeviceAuthorizationEndpointOk() (*string, bool) {
 // SetDeviceAuthorizationEndpoint sets field value
 func (o *OidcConfiguration) SetDeviceAuthorizationEndpoint(v string) {
 	o.DeviceAuthorizationEndpoint = v
+}
+
+// GetDpopSigningAlgValuesSupported returns the DpopSigningAlgValuesSupported field value if set, zero value otherwise.
+func (o *OidcConfiguration) GetDpopSigningAlgValuesSupported() []string {
+	if o == nil || IsNil(o.DpopSigningAlgValuesSupported) {
+		var ret []string
+		return ret
+	}
+	return o.DpopSigningAlgValuesSupported
+}
+
+// GetDpopSigningAlgValuesSupportedOk returns a tuple with the DpopSigningAlgValuesSupported field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *OidcConfiguration) GetDpopSigningAlgValuesSupportedOk() ([]string, bool) {
+	if o == nil || IsNil(o.DpopSigningAlgValuesSupported) {
+		return nil, false
+	}
+	return o.DpopSigningAlgValuesSupported, true
+}
+
+// HasDpopSigningAlgValuesSupported returns a boolean if a field has been set.
+func (o *OidcConfiguration) HasDpopSigningAlgValuesSupported() bool {
+	if o != nil && !IsNil(o.DpopSigningAlgValuesSupported) {
+		return true
+	}
+
+	return false
+}
+
+// SetDpopSigningAlgValuesSupported gets a reference to the given []string and assigns it to the DpopSigningAlgValuesSupported field.
+func (o *OidcConfiguration) SetDpopSigningAlgValuesSupported(v []string) {
+	o.DpopSigningAlgValuesSupported = v
 }
 
 // GetEndSessionEndpoint returns the EndSessionEndpoint field value if set, zero value otherwise.
@@ -1094,6 +1128,9 @@ func (o OidcConfiguration) ToMap() (map[string]interface{}, error) {
 		toSerialize["credentials_supported_draft_00"] = o.CredentialsSupportedDraft00
 	}
 	toSerialize["device_authorization_endpoint"] = o.DeviceAuthorizationEndpoint
+	if !IsNil(o.DpopSigningAlgValuesSupported) {
+		toSerialize["dpop_signing_alg_values_supported"] = o.DpopSigningAlgValuesSupported
+	}
 	if !IsNil(o.EndSessionEndpoint) {
 		toSerialize["end_session_endpoint"] = o.EndSessionEndpoint
 	}

@@ -6,12 +6,12 @@ package rfc8628
 import (
 	"context"
 	"fmt"
-	"net/http"
 	"strings"
 	"time"
 
 	"github.com/pkg/errors"
 
+	"github.com/ory/hydra/v2/fosite/handler/dpop"
 	"github.com/ory/hydra/v2/fosite/handler/oauth2"
 	"github.com/ory/x/errorsx"
 
@@ -130,12 +130,8 @@ func (c *DeviceCodeTokenEndpointHandler) PopulateTokenEndpointResponse(ctx conte
 
 	lifeSpan := fosite.GetEffectiveLifespan(requester.GetClient(), c.getGrantType(requester), fosite.AccessToken, c.Config.GetAccessTokenLifespan(ctx))
 	responder.SetAccessToken(accessToken)
-	// The token type stays "bearer" even for DPoP-bound device codes, a
-	// deliberate deviation from RFC 9449 section 5: every other grant in
-	// this server issues bearer tokens and existing clients and resource
-	// servers key off that label. The binding contract is cnf.jkt in
-	// introspection (and the session extra claims), which a resource server
-	// must check before accepting the token.
+	// token_type stays "bearer" even for DPoP-bound codes; see the profile
+	// note in handler/dpop.
 	responder.SetTokenType("bearer")
 	responder.SetExpiresIn(getExpiresIn(requester, fosite.AccessToken, lifeSpan, time.Now().UTC()))
 	responder.SetScopes(requester.GetGrantedScopes())
@@ -346,23 +342,8 @@ func checkUserCodeState(req fosite.DeviceRequester) error {
 // authorization_pending. Unbound codes poll as before. The raw request is
 // read from the context, where the token endpoint handler puts it.
 func (c DeviceCodeTokenEndpointHandler) verifyBinding(ctx context.Context, ar fosite.DeviceRequester, code string) error {
-	jkt := ar.GetRequestForm().Get(fosite.DPoPJKTFormParameter)
-	if jkt == "" {
-		return nil
-	}
-	var headers []string
-	if req, ok := ctx.Value(fosite.RequestContextKey).(*http.Request); ok && req != nil {
-		headers = req.Header.Values(dpopHeader)
-	}
-	err := verifyProof(ctx, c.Storage, headers, proofExpectation{
-		htu:        issuerEndpoint(ctx, c.Config, tokenPath),
-		boundJKT:   jkt,
-		deviceCode: code,
-	}, time.Now().UTC())
-	if err != nil {
-		return mapProofError(err)
-	}
-	return nil
+	return dpop.VerifyBoundCode(ctx, c.Storage, c.Config,
+		ar.GetRequestForm().Get(fosite.DPoPJKTFormParameter), code)
 }
 
 func (v DeviceCodeTokenEndpointHandler) validateGrantTypes(requester fosite.AccessRequester) error {

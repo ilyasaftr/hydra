@@ -173,7 +173,9 @@ func (c *RefreshTokenGrantHandler) PopulateTokenEndpointResponse(ctx context.Con
 	}
 
 	responder.SetAccessToken(accessToken)
-	responder.SetTokenType("bearer")
+	// A retained DPoP binding keeps the "DPoP" label (RFC 9449
+	// section 5); unbound tokens keep "bearer".
+	responder.SetTokenType(fosite.AccessTokenType(requester))
 	atLifespan := fosite.GetEffectiveLifespan(requester.GetClient(), fosite.GrantTypeRefreshToken, fosite.AccessToken, c.Config.GetAccessTokenLifespan(ctx))
 	responder.SetExpiresIn(getExpiresIn(requester, fosite.AccessToken, atLifespan, time.Now().UTC()))
 	responder.SetScopes(requester.GetGrantedScopes())

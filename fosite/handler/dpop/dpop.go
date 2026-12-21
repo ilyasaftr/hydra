@@ -49,12 +49,12 @@ import (
 //     server nonces are issued. The optional exp/nbf claims and JWK alg/use
 //     members that common DPoP libraries emit are tolerated and validated;
 //     everything else outside the allowlists is still rejected.
-//   - token_type stays "bearer" even for bound codes, a deliberate
-//     deviation from RFC 9449 section 5: every other grant in this server
-//     issues bearer tokens and existing clients and resource servers key
-//     off that label. The binding contract is cnf.jkt in introspection
-//     (and the session extra claims), which a resource server must check
-//     before accepting the token.
+//   - Bound tokens are labeled token_type "DPoP" in the token response
+//     (RFC 9449 section 5) and in introspection (section 6.2), with
+//     cnf.jkt as a top-level claim in JWT access tokens (section 6.1)
+//     and in introspection. Unbound tokens keep the existing bearer
+//     label. A resource server must still check cnf.jkt and require a
+//     proof from that key before accepting a bound token.
 //
 // A stolen code is therefore useless without the bound private key, and
 // the code state (pending, denied, expired, already used) is only

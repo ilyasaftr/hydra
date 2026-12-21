@@ -95,7 +95,9 @@ func (c *AuthorizeImplicitGrantHandler) IssueImplicitAccessToken(ctx context.Con
 
 	resp.AddParameter("access_token", token)
 	resp.AddParameter("expires_in", strconv.FormatInt(int64(getExpiresIn(ar, fosite.AccessToken, atLifespan, time.Now().UTC())/time.Second), 10))
-	resp.AddParameter("token_type", "bearer")
+	// Bound tokens are labeled "DPoP" (RFC 9449 section 5); unbound
+	// tokens keep "bearer".
+	resp.AddParameter("token_type", fosite.AccessTokenType(ar))
 	resp.AddParameter("state", ar.GetState())
 	resp.AddParameter("scope", strings.Join(ar.GetGrantedScopes(), " "))
 

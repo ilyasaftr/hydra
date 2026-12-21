@@ -45,7 +45,7 @@ type IntrospectedOAuth2Token struct {
 	Scope *string `json:"scope,omitempty"`
 	// Subject of the token, as defined in JWT [RFC7519]. Usually a machine-readable identifier of the resource owner who authorized this token.
 	Sub *string `json:"sub,omitempty"`
-	// TokenType is the introspected token's type, typically `Bearer`.
+	// TokenType is the introspected token's type: `Bearer` for unbound tokens, `DPoP` for DPoP-bound tokens.
 	TokenType *string `json:"token_type,omitempty"`
 	// TokenUse is the introspected token's use, for example `access_token` or `refresh_token`.
 	TokenUse *string `json:"token_use,omitempty"`

@@ -204,6 +204,64 @@ func TestCustomClaimsInSession(t *testing.T) {
 		},
 		expectNotSet: []string{"ext"},
 	}, {
+		name: "dpop cnf top level without allowed claim, mirrored",
+		extra: map[string]any{
+			"foo": "bar",
+			"cnf": map[string]any{"jkt": "thumbprint"},
+		},
+		mirrorTopLevelClaims: true,
+		expectedClaims: map[string]any{
+			"sub": "alice",
+			"iss": "hydra.localhost",
+			"cnf": map[string]any{"jkt": "thumbprint"},
+			"ext": map[string]any{
+				"foo": "bar",
+				"cnf": map[string]any{"jkt": "thumbprint"},
+			},
+		},
+		expectNotSet: []string{"foo"},
+	}, {
+		name: "dpop cnf top level without allowed claim, no mirror no preserve",
+		extra: map[string]any{
+			"foo": "bar",
+			"cnf": map[string]any{"jkt": "thumbprint"},
+		},
+		mirrorTopLevelClaims: false,
+		preserveExtClaims:    false,
+		expectedClaims: map[string]any{
+			"sub": "alice",
+			"iss": "hydra.localhost",
+			"cnf": map[string]any{"jkt": "thumbprint"},
+		},
+		expectNotSet: []string{"ext", "foo"},
+	}, {
+		name: "dpop cnf top level without allowed claim, preserve ext",
+		extra: map[string]any{
+			"cnf": map[string]any{"jkt": "thumbprint"},
+		},
+		mirrorTopLevelClaims: false,
+		preserveExtClaims:    true,
+		expectedClaims: map[string]any{
+			"sub": "alice",
+			"iss": "hydra.localhost",
+			"cnf": map[string]any{"jkt": "thumbprint"},
+			"ext": map[string]any{
+				"cnf": map[string]any{"jkt": "thumbprint"},
+			},
+		},
+	}, {
+		name: "empty cnf jkt is not promoted",
+		extra: map[string]any{
+			"cnf": map[string]any{"jkt": ""},
+		},
+		mirrorTopLevelClaims: false,
+		preserveExtClaims:    false,
+		expectedClaims: map[string]any{
+			"sub": "alice",
+			"iss": "hydra.localhost",
+		},
+		expectNotSet: []string{"ext", "cnf"},
+	}, {
 		name:                  "exclude not before claim",
 		extra:                 map[string]any{},
 		excludeNotBeforeClaim: true,

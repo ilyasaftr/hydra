@@ -79,6 +79,15 @@ func (s *Session) GetJWTClaims() jwt.JWTClaimsContainer {
 		}
 	}
 
+	// A DPoP-bound token must carry cnf.jkt as a top-level claim
+	// (RFC 9449 section 6.1), whether or not cnf is listed in the
+	// configured allowed top level claims: the binding is recorded by
+	// the server at issuance, not supplied through consent. The ext
+	// mirroring below is unchanged, so ext.cnf readers keep working.
+	if fosite.DPoPConfirmationJKT(s) != "" {
+		topLevelExtraWithMirrorExt["cnf"] = s.Extra["cnf"]
+	}
+
 	// for every other claim that was already reserved and for mirroring, add original extra under "ext"
 	if s.MirrorTopLevelClaims {
 		topLevelExtraWithMirrorExt["ext"] = s.Extra

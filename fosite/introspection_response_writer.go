@@ -200,7 +200,7 @@ func (f *Fosite) WriteIntrospectionResponse(ctx context.Context, rw http.Respons
 		for name, value := range extraClaims {
 			switch name {
 			// We do not allow these to be set through extra claims.
-			case "exp", "client_id", "scope", "iat", "sub", "aud", "username":
+			case "exp", "client_id", "scope", "iat", "sub", "aud", "username", "token_type":
 				continue
 			default:
 				response[name] = value
@@ -228,6 +228,18 @@ func (f *Fosite) WriteIntrospectionResponse(ctx context.Context, rw http.Respons
 	}
 	if r.GetAccessRequester().GetSession().GetUsername() != "" {
 		response["username"] = r.GetAccessRequester().GetSession().GetUsername()
+	}
+	if jkt := DPoPBoundJKT(r.GetAccessRequester()); jkt != "" {
+		// RFC 9449 section 6.2: a DPoP-bound token introspects with
+		// token_type "DPoP" and a top-level cnf.jkt. The stored form
+		// value is authoritative for cnf; unbound tokens keep the
+		// previous response shape with no token_type member here.
+		response["token_type"] = DPoPAccessToken
+		if formJKT := r.GetAccessRequester().GetRequestForm().Get(DPoPJKTFormParameter); formJKT != "" {
+			response["cnf"] = map[string]interface{}{"jkt": formJKT}
+		} else if _, ok := response["cnf"]; !ok {
+			response["cnf"] = map[string]interface{}{"jkt": jkt}
+		}
 	}
 
 	_ = json.NewEncoder(rw).Encode(response)

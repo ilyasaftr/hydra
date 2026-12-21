@@ -20,7 +20,9 @@ func SetDPoPConfirmation(session Session, jkt string) {
 		return
 	}
 	if s, ok := session.(ExtraClaimsSession); ok {
-		s.GetExtraClaims()["cnf"] = map[string]interface{}{"jkt": jkt}
+		if claims := s.GetExtraClaims(); claims != nil {
+			claims["cnf"] = map[string]interface{}{"jkt": jkt}
+		}
 	}
 }
 
@@ -34,10 +36,36 @@ func DPoPConfirmationJKT(session Session) string {
 	if !ok {
 		return ""
 	}
-	cnf, ok := s.GetExtraClaims()["cnf"].(map[string]interface{})
-	if !ok {
+	switch cnf := s.GetExtraClaims()["cnf"].(type) {
+	case map[string]interface{}:
+		jkt, _ := cnf["jkt"].(string)
+		return jkt
+	case map[string]string:
+		return cnf["jkt"]
+	}
+	return ""
+}
+
+// DPoPBoundJKT returns the thumbprint of the DPoP key a requester is
+// bound to, or "" if it is not bound. The stored dpop_jkt form value is
+// authoritative; the session cnf.jkt extra claim is the fallback for
+// tokens issued before the form value was persisted.
+func DPoPBoundJKT(requester Requester) string {
+	if requester == nil {
 		return ""
 	}
-	jkt, _ := cnf["jkt"].(string)
-	return jkt
+	if jkt := requester.GetRequestForm().Get(DPoPJKTFormParameter); jkt != "" {
+		return jkt
+	}
+	return DPoPConfirmationJKT(requester.GetSession())
+}
+
+// AccessTokenType returns the token_type for a token issued to
+// requester: "DPoP" for a DPoP-bound token (RFC 9449 section 5), and
+// the existing "bearer" label for an unbound token.
+func AccessTokenType(requester Requester) string {
+	if DPoPBoundJKT(requester) != "" {
+		return DPoPAccessToken
+	}
+	return BearerAccessToken
 }

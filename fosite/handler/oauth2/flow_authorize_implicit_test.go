@@ -6,6 +6,7 @@ package oauth2_test
 import (
 	"context"
 	"fmt"
+	"net/url"
 	"testing"
 	"time"
 
@@ -177,4 +178,36 @@ func TestDefaultResponseMode_AuthorizeImplicit_EndpointHandler(t *testing.T) {
 	assert.Equal(t, fosite.ResponseModeFragment, areq.GetResponseMode())
 
 	internal.RequireEqualTime(t, time.Now().UTC().Add(*internal.TestLifespans.ImplicitGrantAccessTokenLifespan), areq.Session.GetExpiresAt(fosite.AccessToken), time.Minute)
+}
+
+func TestAuthorizeImplicit_DPoPBoundTokenType(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	t.Cleanup(ctrl.Finish)
+
+	const jkt = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+	areq := fosite.NewAuthorizeRequest()
+	areq.Session = new(fosite.DefaultSession)
+	areq.State = "state"
+	areq.GrantedScope = fosite.Arguments{"scope"}
+	areq.ResponseTypes = fosite.Arguments{"token"}
+	areq.Form = url.Values{fosite.DPoPJKTFormParameter: {jkt}}
+	areq.Client = &fosite.DefaultClient{
+		GrantTypes:    fosite.Arguments{"implicit"},
+		ResponseTypes: fosite.Arguments{"token"},
+		Scopes:        []string{"scope"},
+	}
+	h, store, provider, chgen, chgenp, aresp := makeAuthorizeImplicitGrantTypeHandler(ctrl)
+
+	chgenp.EXPECT().AccessTokenStrategy().Return(chgen).Times(1)
+	chgen.EXPECT().GenerateAccessToken(gomock.Any(), areq).Return("access.ats", "ats", nil)
+	provider.EXPECT().AccessTokenStorage().Return(store).Times(1)
+	store.EXPECT().CreateAccessTokenSession(gomock.Any(), "ats", gomock.Any()).Return(nil)
+	aresp.EXPECT().AddParameter("access_token", "access.ats")
+	aresp.EXPECT().AddParameter("expires_in", gomock.Any())
+	aresp.EXPECT().AddParameter("token_type", "DPoP")
+	aresp.EXPECT().AddParameter("state", "state")
+	aresp.EXPECT().AddParameter("scope", "scope")
+
+	require.NoError(t, h.HandleAuthorizeEndpointRequest(context.Background(), areq, aresp))
+	assert.Equal(t, jkt, fosite.DPoPConfirmationJKT(areq.Session))
 }

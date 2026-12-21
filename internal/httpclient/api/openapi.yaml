@@ -2548,7 +2548,7 @@ components:
             authorized this token.
           type: string
         token_type:
-          description: "TokenType is the introspected token's type, typically `Bearer`."
+          description: "TokenType is the introspected token's type: `Bearer` for unbound tokens, `DPoP` for DPoP-bound tokens."
           type: string
         token_use:
           description: "TokenUse is the introspected token's use, for example `access_token`\

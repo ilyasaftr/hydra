@@ -170,3 +170,49 @@ func TestWriteIntrospectionResponseBody(t *testing.T) {
 		})
 	}
 }
+
+func TestWriteIntrospectionResponseDPoP(t *testing.T) {
+	f := new(Fosite)
+
+	write := func(t *testing.T, ar *AccessRequest) map[string]interface{} {
+		t.Helper()
+		rw := httptest.NewRecorder()
+		f.WriteIntrospectionResponse(context.Background(), rw, &IntrospectionResponse{
+			Active:          true,
+			TokenUse:        AccessToken,
+			AccessRequester: ar,
+		})
+		var body map[string]interface{}
+		require.NoError(t, json.NewDecoder(rw.Body).Decode(&body))
+		return body
+	}
+
+	t.Run("bound token introspects as DPoP with top-level cnf", func(t *testing.T) {
+		sess := &DefaultSession{}
+		sess.GetExtraClaims()["token_type"] = "bearer"
+		ar := NewAccessRequest(sess)
+		ar.Form.Set(DPoPJKTFormParameter, "form-thumbprint")
+
+		body := write(t, ar)
+		assert.Equal(t, "DPoP", body["token_type"])
+		assert.Equal(t, map[string]interface{}{"jkt": "form-thumbprint"}, body["cnf"])
+	})
+
+	t.Run("session cnf fallback introspects as DPoP", func(t *testing.T) {
+		sess := &DefaultSession{}
+		SetDPoPConfirmation(sess, "session-thumbprint")
+
+		body := write(t, NewAccessRequest(sess))
+		assert.Equal(t, "DPoP", body["token_type"])
+		assert.Equal(t, map[string]interface{}{"jkt": "session-thumbprint"}, body["cnf"])
+	})
+
+	t.Run("unbound token keeps previous shape", func(t *testing.T) {
+		sess := &DefaultSession{}
+		sess.GetExtraClaims()["token_type"] = "DPoP"
+
+		body := write(t, NewAccessRequest(sess))
+		assert.NotContains(t, body, "token_type")
+		assert.NotContains(t, body, "cnf")
+	})
+}

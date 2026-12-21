@@ -57,6 +57,34 @@ func TestIntrospectionResponseTokenUse(t *testing.T) {
 			expectedTU:  AccessToken,
 		},
 		{
+			description: "introspecting DPoP-bound access token",
+			setup: func() {
+				config.TokenIntrospectionHandlers = TokenIntrospectionHandlers{validator}
+				validator.EXPECT().IntrospectToken(ctx, "some-token", gomock.Any(), gomock.Any(), gomock.Any()).Return(TokenUse(""), nil)
+				validator.EXPECT().IntrospectToken(ctx, "introspect-token", gomock.Any(), gomock.Any(), gomock.Any()).
+					DoAndReturn(func(_ context.Context, _ string, _ TokenUse, ar AccessRequester, _ []string) (TokenUse, error) {
+						ar.GetRequestForm().Set(DPoPJKTFormParameter, "thumbprint")
+						return AccessToken, nil
+					})
+			},
+			expectedATT: DPoPAccessToken,
+			expectedTU:  AccessToken,
+		},
+		{
+			description: "introspecting DPoP-bound refresh token",
+			setup: func() {
+				config.TokenIntrospectionHandlers = TokenIntrospectionHandlers{validator}
+				validator.EXPECT().IntrospectToken(ctx, "some-token", gomock.Any(), gomock.Any(), gomock.Any()).Return(TokenUse(""), nil)
+				validator.EXPECT().IntrospectToken(ctx, "introspect-token", gomock.Any(), gomock.Any(), gomock.Any()).
+					DoAndReturn(func(_ context.Context, _ string, _ TokenUse, ar AccessRequester, _ []string) (TokenUse, error) {
+						SetDPoPConfirmation(ar.GetSession(), "thumbprint")
+						return RefreshToken, nil
+					})
+			},
+			expectedATT: DPoPAccessToken,
+			expectedTU:  RefreshToken,
+		},
+		{
 			description: "introspecting refresh token",
 			setup: func() {
 				config.TokenIntrospectionHandlers = TokenIntrospectionHandlers{validator}

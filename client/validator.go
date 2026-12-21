@@ -177,8 +177,15 @@ func (v *Validator) Validate(ctx context.Context, c *Client) error {
 	// key access, so it admits the algorithms a signing key can have
 	// here and the userinfo handler enforces equality with the
 	// actual key at signing time.
-	if !slices.Contains([]string{"none", "RS256", "ML-DSA-44", "ML-DSA-65", "ML-DSA-87"}, c.UserinfoSignedResponseAlg) {
-		return errors.WithStack(ErrInvalidClientMetadata.WithHint("Field userinfo_signed_response_alg can either be 'none', 'RS256', 'ML-DSA-44', 'ML-DSA-65' or 'ML-DSA-87', and must match the ID token signing key algorithm."))
+	if !slices.Contains([]string{
+		"none",
+		"RS256", "RS384", "RS512",
+		"PS256", "PS384", "PS512",
+		"ES256", "ES384", "ES512",
+		"EdDSA",
+		"ML-DSA-44", "ML-DSA-65", "ML-DSA-87",
+	}, c.UserinfoSignedResponseAlg) {
+		return errors.WithStack(ErrInvalidClientMetadata.WithHint("Field userinfo_signed_response_alg must be 'none' or a supported signing algorithm matching the ID token signing key algorithm."))
 	}
 
 	redirs := make([]*url.URL, len(c.RedirectURIs))

@@ -288,7 +288,7 @@ func TestUserinfo(t *testing.T) {
 							Request: fosite.Request{
 								Client: &client.Client{
 									ID:                        "foobar-client",
-									UserinfoSignedResponseAlg: "RS256",
+									UserinfoSignedResponseAlg: "ES256",
 								},
 								Session: session,
 							},

@@ -179,9 +179,12 @@ func (p *Persister) GetPublicKey(ctx context.Context, issuer string, subject str
 		tableName += "@hydra_oauth2_trusted_jwt_bearer_issuer_nid_uq_idx"
 	}
 
-	sql := fmt.Sprintf(`SELECT key_set FROM %s WHERE key_id = ? AND nid = ? AND issuer = ? AND (subject = ? OR allow_any_subject IS TRUE) LIMIT 1`, tableName)
+	// An expired trust grant must not be usable at the token endpoint, even
+	// when the assertion carries a kid (GetPublicKeys already enforced
+	// expires_at; this path did not).
+	sql := fmt.Sprintf(`SELECT key_set FROM %s WHERE key_id = ? AND nid = ? AND issuer = ? AND (subject = ? OR allow_any_subject IS TRUE) AND expires_at > ? LIMIT 1`, tableName)
 	query := p.Connection(ctx).RawQuery(sql,
-		keyId, p.NetworkID(ctx), issuer, subject,
+		keyId, p.NetworkID(ctx), issuer, subject, time.Now().UTC(),
 	)
 	var keySetID string
 	if err := query.First(&keySetID); err != nil {
@@ -271,9 +274,9 @@ func (p *Persister) GetPublicKeyScopes(ctx context.Context, issuer string, subje
 		tableName += "@hydra_oauth2_trusted_jwt_bearer_issuer_nid_uq_idx"
 	}
 
-	sql := fmt.Sprintf(`SELECT scope FROM %s WHERE key_id = ? AND nid = ? AND issuer = ? AND (subject = ? OR allow_any_subject IS TRUE) LIMIT 1`, tableName)
+	sql := fmt.Sprintf(`SELECT scope FROM %s WHERE key_id = ? AND nid = ? AND issuer = ? AND (subject = ? OR allow_any_subject IS TRUE) AND expires_at > ? LIMIT 1`, tableName)
 	query := p.Connection(ctx).RawQuery(sql,
-		keyId, p.NetworkID(ctx), issuer, subject,
+		keyId, p.NetworkID(ctx), issuer, subject, time.Now().UTC(),
 	)
 	var scopes sqlxx.StringSlicePipeDelimiter
 	if err := query.First(&scopes); err != nil {

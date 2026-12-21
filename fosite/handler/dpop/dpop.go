@@ -6,15 +6,13 @@ package dpop
 import (
 	"context"
 	"crypto"
-	"crypto/ecdsa"
-	"crypto/elliptic"
+	"crypto/mldsa"
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"math/big"
 	"net/http"
 	"net/url"
 	"slices"
@@ -45,10 +43,17 @@ import (
 //     contain c_s256, the base64url SHA-256 hash of the code as presented
 //     (the OpenID Connect Key Binding code hash), so a proof cannot be
 //     replayed against another code.
-//   - Only ES256 proofs with an embedded public EC JWK are accepted, and no
-//     server nonces are issued. The optional exp/nbf claims and JWK alg/use
-//     members that common DPoP libraries emit are tolerated and validated;
+//   - Only ML-DSA-44 proofs with an embedded public AKP JWK are accepted
+//     (pure post-quantum; ES256 was dropped in the dev phase, and
+//     ML-DSA-65/87 proofs exceed the 8 KiB header cap), and no server
+//     nonces are issued. The optional exp/nbf claims and JWK use member
+//     that common DPoP libraries emit are tolerated and validated;
 //     everything else outside the allowlists is still rejected.
+//   - Configuration is the oauth2.dpop.* block (enabled,
+//     allowed_algorithms, proof_max_age, proof_max_skew,
+//     replay_protection), mirroring upstream Ory's shape.
+//     dpop_required_clients, dpop_jkt, and c_s256 are Klawu extensions
+//     with no upstream equivalent.
 //   - Bound tokens are labeled token_type "DPoP" in the token response
 //     (RFC 9449 section 5) and in introspection (section 6.2), with
 //     cnf.jkt as a top-level claim in JWT access tokens (section 6.1)
@@ -67,9 +72,9 @@ const (
 	// maxProofSize bounds proof parsing work per request.
 	maxProofSize = 8 << 10
 
-	// Proof iat acceptance window: at most 60s old, at most 30s in the future.
-	proofMaxAge  = 60 * time.Second
-	proofMaxSkew = 30 * time.Second
+	// Algorithm is the only DPoP signature algorithm this build verifies.
+	Algorithm = "ML-DSA-44"
+
 	// proofMaxLifetime bounds exp-iat when an exp claim is present, so a
 	// proof cannot declare a validity window far beyond the iat window.
 	proofMaxLifetime = 300 * time.Second
@@ -97,6 +102,43 @@ var ErrReplay = errors.New("dpop proof jti already used")
 // ErrStorage marks a replay-store failure. Verification fails closed:
 // no state is disclosed and no token is issued.
 var ErrStorage = errors.New("dpop proof replay store failure")
+
+// ErrDisabled marks DPoP use while oauth2.dpop.enabled is false.
+var ErrDisabled = errors.New("dpop is disabled by configuration")
+
+// Policy resolves the effective oauth2.dpop.* configuration from
+// config, or the defaults when config does not provide it.
+func Policy(ctx context.Context, config any) fosite.DPoPConfig {
+	if p, ok := config.(fosite.DPoPConfigProvider); ok {
+		return p.GetDPoPConfig(ctx)
+	}
+	return fosite.DefaultDPoPConfig()
+}
+
+// validatePolicy fails closed on configuration this build cannot honor:
+// an algorithm other than ML-DSA-44, a replay mode other than jti, or
+// nonsensical proof windows. Silently ignoring such values would
+// advertise or accept something different from what was configured.
+func validatePolicy(cfg fosite.DPoPConfig) error {
+	if !cfg.Enabled {
+		return ErrDisabled
+	}
+	if len(cfg.AllowedAlgorithms) == 0 {
+		return errors.New("dpop allowed_algorithms must not be empty")
+	}
+	for _, alg := range cfg.AllowedAlgorithms {
+		if alg != Algorithm {
+			return fmt.Errorf("dpop algorithm %q is not supported, only %s", alg, Algorithm)
+		}
+	}
+	if cfg.ReplayProtection != "jti" {
+		return fmt.Errorf("dpop replay_protection %q is not supported, only jti", cfg.ReplayProtection)
+	}
+	if cfg.ProofMaxAge <= 0 || cfg.ProofMaxSkew < 0 {
+		return errors.New("dpop proof_max_age must be positive and proof_max_skew must not be negative")
+	}
+	return nil
+}
 
 // jtiBlacklist is the replay store. The SQL persister and the memory store
 // both implement it through fosite.ClientManager; SetClientAssertionJWT must
@@ -167,6 +209,11 @@ func ValidateBindingParameter(form url.Values, clientID string, required []strin
 // the code or implicit token, for embeddings that do not go through the
 // Hydra handler. It is stateless, so running it twice is harmless.
 func ValidateAuthorizeBinding(ctx context.Context, config any, ar fosite.AuthorizeRequester) error {
+	if !Policy(ctx, config).Enabled &&
+		(len(ar.GetRequestForm()[fosite.DPoPJKTFormParameter]) > 0 ||
+			slices.Contains(RequiredClients(ctx, config), ar.GetClient().GetID())) {
+		return errorsx.WithStack(fosite.ErrInvalidRequest.WithHint("DPoP is disabled by configuration (oauth2.dpop.enabled)."))
+	}
 	_, err := ValidateBindingParameter(
 		ar.GetRequestForm(),
 		ar.GetClient().GetID(),
@@ -200,7 +247,7 @@ func VerifyBoundCode(ctx context.Context, storage, config any, jkt, code string)
 	if jkt == "" {
 		return nil
 	}
-	err := VerifyProof(ctx, storage, HeadersFromContext(ctx), Expectation{
+	err := VerifyProof(ctx, storage, config, HeadersFromContext(ctx), Expectation{
 		HTU:             IssuerEndpoint(ctx, config, TokenPath),
 		BoundJKT:        jkt,
 		Code:            code,
@@ -263,7 +310,11 @@ type Expectation struct {
 // Error mapping is the caller's job: ErrWrongKey must become a generic
 // invalid_grant, ErrReplay and malformed proofs invalid_dpop_proof, and
 // any other error (replay-store failure) must fail closed.
-func VerifyProof(ctx context.Context, storage any, headers []string, exp Expectation, now time.Time) error {
+func VerifyProof(ctx context.Context, storage, config any, headers []string, exp Expectation, now time.Time) error {
+	cfg := Policy(ctx, config)
+	if err := validatePolicy(cfg); err != nil {
+		return err
+	}
 	if len(headers) != 1 {
 		return fmt.Errorf("expected exactly one DPoP header, got %d", len(headers))
 	}
@@ -275,14 +326,19 @@ func VerifyProof(ctx context.Context, storage any, headers []string, exp Expecta
 		return errors.New("no issuer URL configured to verify dpop htu against")
 	}
 
-	pub, thumbprint, err := proofKey(proof)
+	pub, thumbprint, err := proofKey(proof, cfg)
 	if err != nil {
 		return err
 	}
 
-	// Verify the signature with go-jose, restricted to ES256, and read the
-	// claims from the verified payload only.
-	jws, err := jose.ParseSignedCompact(proof, []jose.SignatureAlgorithm{jose.ES256})
+	// Verify the signature with go-jose, restricted to the configured
+	// allowlist (ML-DSA-44 only in this build), and read the claims
+	// from the verified payload only.
+	allowed := make([]jose.SignatureAlgorithm, len(cfg.AllowedAlgorithms))
+	for i, alg := range cfg.AllowedAlgorithms {
+		allowed[i] = jose.SignatureAlgorithm(alg)
+	}
+	jws, err := jose.ParseSignedCompact(proof, allowed)
 	if err != nil {
 		return fmt.Errorf("parse dpop proof: %w", err)
 	}
@@ -295,7 +351,7 @@ func VerifyProof(ctx context.Context, storage any, headers []string, exp Expecta
 	if err != nil {
 		return err
 	}
-	if err := claims.validate(exp, now); err != nil {
+	if err := claims.validate(exp, now, cfg); err != nil {
 		return err
 	}
 	if subtle.ConstantTimeCompare([]byte(thumbprint), []byte(exp.BoundJKT)) != 1 {
@@ -319,11 +375,11 @@ func VerifyProof(ctx context.Context, storage any, headers []string, exp Expecta
 
 // proofKey validates the JOSE header and returns the embedded public key and
 // its RFC 7638 thumbprint. Only typ, alg and jwk header parameters are
-// allowed, and the JWK must be a public P-256 EC key with no private
-// parameters (RFC 9449 §4.2). The optional JWK alg and use members that
-// common DPoP libraries emit are tolerated only as ES256 and sig; kid, crit
+// allowed, and the JWK must be a public ML-DSA-44 AKP key with no private
+// parameters (RFC 9449 section 4.2, RFC 9964). The optional JWK use member
+// that common DPoP libraries emit is tolerated only as sig; kid, crit
 // and any other extra parameter are still rejected.
-func proofKey(proof string) (*ecdsa.PublicKey, string, error) {
+func proofKey(proof string, cfg fosite.DPoPConfig) (*mldsa.PublicKey, string, error) {
 	parts := strings.Split(proof, ".")
 	if len(parts) != 3 {
 		return nil, "", errors.New("dpop proof is not a compact JWS")
@@ -345,52 +401,38 @@ func proofKey(proof string) (*ecdsa.PublicKey, string, error) {
 	if err := json.Unmarshal(header["typ"], &typ); err != nil || typ != "dpop+jwt" {
 		return nil, "", errors.New("dpop proof typ must be dpop+jwt")
 	}
-	if err := json.Unmarshal(header["alg"], &alg); err != nil || alg != string(jose.ES256) {
-		return nil, "", errors.New("dpop proof alg must be ES256")
+	if err := json.Unmarshal(header["alg"], &alg); err != nil || !slices.Contains(cfg.AllowedAlgorithms, alg) {
+		return nil, "", fmt.Errorf("dpop proof alg must be %s", Algorithm)
 	}
 	var jwk map[string]string
 	if err := json.Unmarshal(header["jwk"], &jwk); err != nil {
 		return nil, "", fmt.Errorf("parse dpop proof jwk: %w", err)
 	}
 	for name := range jwk {
-		if !slices.Contains([]string{"kty", "crv", "x", "y", "alg", "use"}, name) {
+		if !slices.Contains([]string{"kty", "alg", "pub", "use"}, name) {
 			return nil, "", fmt.Errorf("dpop proof jwk parameter %q is not allowed", name)
 		}
-	}
-	if jwkAlg, ok := jwk["alg"]; ok && jwkAlg != string(jose.ES256) {
-		return nil, "", errors.New("dpop proof jwk alg must be ES256")
 	}
 	if use, ok := jwk["use"]; ok && use != "sig" {
 		return nil, "", errors.New("dpop proof jwk use must be sig")
 	}
-	if jwk["kty"] != "EC" || jwk["crv"] != "P-256" {
-		return nil, "", errors.New("dpop proof jwk must be an EC P-256 key")
+	if jwk["kty"] != "AKP" || jwk["alg"] != Algorithm {
+		return nil, "", errors.New("dpop proof jwk must be an AKP ML-DSA-44 key")
 	}
-	x, err := decodeCoordinate(jwk["x"])
+	raw, err := base64.RawURLEncoding.DecodeString(jwk["pub"])
+	if err != nil || len(raw) != mldsa.MLDSA44().PublicKeySize() ||
+		base64.RawURLEncoding.EncodeToString(raw) != jwk["pub"] {
+		return nil, "", errors.New("dpop proof jwk pub is malformed")
+	}
+	pub, err := mldsa.NewPublicKey(mldsa.MLDSA44(), raw)
 	if err != nil {
-		return nil, "", err
+		return nil, "", errors.New("dpop proof jwk pub is malformed")
 	}
-	y, err := decodeCoordinate(jwk["y"])
-	if err != nil {
-		return nil, "", err
-	}
-	pub := &ecdsa.PublicKey{Curve: elliptic.P256(), X: x, Y: y}
-	if !elliptic.P256().IsOnCurve(x, y) {
-		return nil, "", errors.New("dpop proof jwk is not on the P-256 curve")
-	}
-	thumbprint, err := (&jose.JSONWebKey{Key: pub}).Thumbprint(crypto.SHA256)
+	thumbprint, err := (&jose.JSONWebKey{Key: pub, Algorithm: Algorithm}).Thumbprint(crypto.SHA256)
 	if err != nil {
 		return nil, "", fmt.Errorf("thumbprint dpop proof key: %w", err)
 	}
 	return pub, base64.RawURLEncoding.EncodeToString(thumbprint), nil
-}
-
-func decodeCoordinate(s string) (*big.Int, error) {
-	b, err := base64.RawURLEncoding.DecodeString(s)
-	if err != nil || len(b) != 32 || base64.RawURLEncoding.EncodeToString(b) != s {
-		return nil, errors.New("dpop proof jwk coordinate is malformed")
-	}
-	return new(big.Int).SetBytes(b), nil
 }
 
 type proofClaims struct {
@@ -446,7 +488,7 @@ func parseProofClaims(payload []byte) (*proofClaims, error) {
 	return c, nil
 }
 
-func (c *proofClaims) validate(exp Expectation, now time.Time) error {
+func (c *proofClaims) validate(exp Expectation, now time.Time, cfg fosite.DPoPConfig) error {
 	if c.jti == "" || len(c.jti) > maxJTICharCount {
 		return errors.New("dpop proof jti is missing or too long")
 	}
@@ -456,14 +498,14 @@ func (c *proofClaims) validate(exp Expectation, now time.Time) error {
 	if c.htu != exp.HTU {
 		return errors.New("dpop proof htu does not match the endpoint URL")
 	}
-	if age := now.Sub(c.iat); age > proofMaxAge || age < -proofMaxSkew {
+	if age := now.Sub(c.iat); age > cfg.ProofMaxAge || age < -cfg.ProofMaxSkew {
 		return errors.New("dpop proof iat is outside the accepted window")
 	}
-	if c.hasNBF && c.nbf.After(now.Add(proofMaxSkew)) {
+	if c.hasNBF && c.nbf.After(now.Add(cfg.ProofMaxSkew)) {
 		return errors.New("dpop proof nbf is in the future")
 	}
 	if c.hasExp {
-		if !c.exp.After(now.Add(-proofMaxSkew)) {
+		if !c.exp.After(now.Add(-cfg.ProofMaxSkew)) {
 			return errors.New("dpop proof exp is in the past")
 		}
 		if c.exp.Sub(c.iat) > proofMaxLifetime {

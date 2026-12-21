@@ -119,6 +119,10 @@ func (d *DeviceAuthHandler) validateDPoPBinding(ctx context.Context, dar fosite.
 	if err != nil {
 		return err
 	}
+	if !dpop.Policy(ctx, d.Config).Enabled &&
+		(jkt != "" || dpop.IsRequiredClient(ctx, d.Config, dar.GetClient().GetID())) {
+		return errorsx.WithStack(fosite.ErrInvalidRequest.WithHint("DPoP is disabled by configuration (oauth2.dpop.enabled)."))
+	}
 
 	headers := dpop.HeadersFromContext(ctx)
 	if len(headers) == 0 {
@@ -127,7 +131,7 @@ func (d *DeviceAuthHandler) validateDPoPBinding(ctx context.Context, dar fosite.
 	if jkt == "" {
 		return errorsx.WithStack(fosite.ErrInvalidRequest.WithHint("A DPoP proof at device authorization requires the dpop_jkt parameter naming the proof key."))
 	}
-	err = dpop.VerifyProof(ctx, d.Storage, headers, dpop.Expectation{
+	err = dpop.VerifyProof(ctx, d.Storage, d.Config, headers, dpop.Expectation{
 		HTU:      dpop.IssuerEndpoint(ctx, d.Config, dpop.DeviceAuthPath),
 		BoundJKT: jkt,
 	}, time.Now().UTC())

@@ -6,14 +6,11 @@ package rfc8628_test
 import (
 	"context"
 	"crypto"
-	"crypto/ecdsa"
-	"crypto/elliptic"
-	"crypto/rand"
+	"crypto/mldsa"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
-	"math/big"
 	"net/http"
 	"net/url"
 	"strings"
@@ -32,15 +29,15 @@ import (
 const testIssuer = "https://issuer.example"
 
 type dpopKey struct {
-	priv *ecdsa.PrivateKey
+	priv *mldsa.PrivateKey
 	jkt  string
 }
 
 func newDPoPKey(t *testing.T) *dpopKey {
 	t.Helper()
-	priv, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	priv, err := mldsa.GenerateKey(mldsa.MLDSA44())
 	require.NoError(t, err)
-	tp, err := (&jose.JSONWebKey{Key: &priv.PublicKey}).Thumbprint(crypto.SHA256)
+	tp, err := (&jose.JSONWebKey{Key: priv.PublicKey(), Algorithm: string(jose.MLDSA44)}).Thumbprint(crypto.SHA256)
 	require.NoError(t, err)
 	return &dpopKey{priv: priv, jkt: base64.RawURLEncoding.EncodeToString(tp)}
 }
@@ -51,16 +48,17 @@ var proofCounter int
 // deviceCode, when non-empty, is hashed into c_s256.
 func (k *dpopKey) proof(t *testing.T, htu, deviceCode string, mutate func(map[string]interface{})) string {
 	t.Helper()
-	return k.proofWithJWK(t, htu, deviceCode, jose.JSONWebKey{Key: &k.priv.PublicKey}, mutate)
+	return k.proofWithJWK(t, htu, deviceCode, jose.JSONWebKey{Key: k.priv.PublicKey(), Algorithm: string(jose.MLDSA44), Use: "sig"}, mutate)
 }
 
-// conductoroneProof mints a proof shaped like conductorone/dpop v0.4.1, as
-// sent by klawu-cli: the embedded JWK also carries alg and use, and the
-// claims also carry exp and nbf. mutate may then break individual values.
-func (k *dpopKey) conductoroneProof(t *testing.T, htu, deviceCode string, mutate func(map[string]interface{})) string {
+// cliProof mints a proof shaped like klawu-cli sends: the embedded AKP
+// JWK carries alg and use, and the claims also carry exp and nbf (which
+// the verifier tolerates and validates). mutate may then break
+// individual values.
+func (k *dpopKey) cliProof(t *testing.T, htu, deviceCode string, mutate func(map[string]interface{})) string {
 	t.Helper()
 	return k.proofWithJWK(t, htu, deviceCode,
-		jose.JSONWebKey{Key: &k.priv.PublicKey, Algorithm: string(jose.ES256), Use: "sig"},
+		jose.JSONWebKey{Key: k.priv.PublicKey(), Algorithm: string(jose.MLDSA44), Use: "sig"},
 		func(claims map[string]interface{}) {
 			iat := claims["iat"].(int64)
 			claims["nbf"] = iat
@@ -90,7 +88,7 @@ func (k *dpopKey) proofWithJWK(t *testing.T, htu, deviceCode string, jwk interfa
 	payload, err := json.Marshal(claims)
 	require.NoError(t, err)
 	signer, err := jose.NewSigner(
-		jose.SigningKey{Algorithm: jose.ES256, Key: k.priv},
+		jose.SigningKey{Algorithm: jose.MLDSA44, Key: k.priv},
 		(&jose.SignerOptions{}).WithType("dpop+jwt").
 			WithHeader("jwk", jwk),
 	)
@@ -409,7 +407,7 @@ func TestDPoPPolling(t *testing.T) {
 	})
 }
 
-func TestDPoPConductorOneProofShape(t *testing.T) {
+func TestDPoPCLIProofShape(t *testing.T) {
 	key := newDPoPKey(t)
 	cfg := dpopTestConfig("klawu-cli")
 
@@ -422,9 +420,9 @@ func TestDPoPConductorOneProofShape(t *testing.T) {
 		return store, resp.GetDeviceCode()
 	}
 
-	t.Run("conductorone-shaped proof is accepted at issuance and polling", func(t *testing.T) {
+	t.Run("cli-shaped proof is accepted at issuance and polling", func(t *testing.T) {
 		store := storage.NewMemoryStore()
-		proof := key.conductoroneProof(t, testIssuer+"/oauth2/device/auth", "", nil)
+		proof := key.cliProof(t, testIssuer+"/oauth2/device/auth", "", nil)
 		// Pin the shape this test exists for: alg and use inside the JWK.
 		headerJSON, err := base64.RawURLEncoding.DecodeString(strings.Split(proof, ".")[0])
 		require.NoError(t, err)
@@ -432,7 +430,7 @@ func TestDPoPConductorOneProofShape(t *testing.T) {
 			JWK map[string]string `json:"jwk"`
 		}
 		require.NoError(t, json.Unmarshal(headerJSON, &header))
-		assert.Equal(t, "ES256", header.JWK["alg"])
+		assert.Equal(t, "ML-DSA-44", header.JWK["alg"])
 		assert.Equal(t, "sig", header.JWK["use"])
 		resp, err := issueDeviceCode(t, store, cfg, "klawu-cli",
 			url.Values{"dpop_jkt": {key.jkt}}, proof)
@@ -441,12 +439,12 @@ func TestDPoPConductorOneProofShape(t *testing.T) {
 
 		setDeviceState(t, store, code, fosite.UserCodeUnused)
 		_, err = poll(t, store, cfg, "klawu-cli", code, false,
-			key.conductoroneProof(t, testIssuer+"/oauth2/token", code, nil))
+			key.cliProof(t, testIssuer+"/oauth2/token", code, nil))
 		require.ErrorIs(t, err, fosite.ErrAuthorizationPending)
 
 		setDeviceState(t, store, code, fosite.UserCodeAccepted)
 		_, err = poll(t, store, cfg, "klawu-cli", code, false,
-			key.conductoroneProof(t, testIssuer+"/oauth2/token", code, nil))
+			key.cliProof(t, testIssuer+"/oauth2/token", code, nil))
 		require.NoError(t, err)
 	})
 
@@ -457,10 +455,14 @@ func TestDPoPConductorOneProofShape(t *testing.T) {
 			c["nbf"] = iat
 			c["exp"] = iat + 120
 		}
-		for _, jwk := range []jose.JSONWebKey{
-			{Key: &key.priv.PublicKey, Algorithm: "RS256", Use: "sig"},
-			{Key: &key.priv.PublicKey, Algorithm: "none", Use: "sig"},
-			{Key: &key.priv.PublicKey, Algorithm: string(jose.ES256), Use: "enc"},
+		// Raw maps: go-jose refuses to marshal an AKP key whose alg
+		// member does not match its parameter set.
+		pub := base64.RawURLEncoding.EncodeToString(key.priv.PublicKey().Bytes())
+		for _, jwk := range []map[string]interface{}{
+			{"kty": "AKP", "pub": pub, "alg": "RS256", "use": "sig"},
+			{"kty": "AKP", "pub": pub, "alg": "ML-DSA-65", "use": "sig"},
+			{"kty": "AKP", "pub": pub, "alg": "ML-DSA-44", "use": "enc"},
+			{"kty": "EC", "crv": "P-256", "x": pub[:43], "y": pub[:43], "alg": "ES256", "use": "sig"},
 		} {
 			proof := key.proofWithJWK(t, testIssuer+"/oauth2/token", code, jwk, withExpNBF)
 			_, err := poll(t, store, cfg, "klawu-cli", code, false, proof)
@@ -469,7 +471,7 @@ func TestDPoPConductorOneProofShape(t *testing.T) {
 
 		issuanceStore := storage.NewMemoryStore()
 		proof := key.proofWithJWK(t, testIssuer+"/oauth2/device/auth", "",
-			jose.JSONWebKey{Key: &key.priv.PublicKey, Algorithm: "RS256", Use: "sig"}, withExpNBF)
+			map[string]interface{}{"kty": "AKP", "pub": pub, "alg": "RS256", "use": "sig"}, withExpNBF)
 		_, err := issueDeviceCode(t, issuanceStore, cfg, "klawu-cli",
 			url.Values{"dpop_jkt": {key.jkt}}, proof)
 		require.ErrorIs(t, err, fosite.ErrInvalidDPoPProof)
@@ -478,17 +480,15 @@ func TestDPoPConductorOneProofShape(t *testing.T) {
 
 	t.Run("private and kid jwk parameters are still rejected", func(t *testing.T) {
 		store, code := setup(t)
-		coord := func(v *big.Int) string {
-			b := make([]byte, 32)
-			v.FillBytes(b)
-			return base64.RawURLEncoding.EncodeToString(b)
-		}
 		base := map[string]interface{}{
-			"kty": "EC", "crv": "P-256",
-			"x": coord(key.priv.PublicKey.X), "y": coord(key.priv.PublicKey.Y),
-			"alg": "ES256", "use": "sig",
+			"kty": "AKP",
+			"pub": base64.RawURLEncoding.EncodeToString(key.priv.PublicKey().Bytes()),
+			"alg": "ML-DSA-44", "use": "sig",
 		}
-		for name, value := range map[string]string{"d": coord(key.priv.D), "kid": "key-1"} {
+		for name, value := range map[string]string{
+			"priv": base64.RawURLEncoding.EncodeToString(key.priv.Bytes()),
+			"kid":  "key-1",
+		} {
 			jwk := map[string]interface{}{}
 			for k, v := range base {
 				jwk[k] = v
@@ -511,12 +511,12 @@ func TestDPoPConductorOneProofShape(t *testing.T) {
 			func(c map[string]interface{}) { c["nbf"] = "now" },
 		}
 		for _, mutate := range bad {
-			proof := key.conductoroneProof(t, testIssuer+"/oauth2/token", code, mutate)
+			proof := key.cliProof(t, testIssuer+"/oauth2/token", code, mutate)
 			_, err := poll(t, store, cfg, "klawu-cli", code, false, proof)
 			require.ErrorIs(t, err, fosite.ErrInvalidDPoPProof)
 		}
 		_, err := poll(t, store, cfg, "klawu-cli", code, false,
-			key.conductoroneProof(t, testIssuer+"/oauth2/token", code, nil))
+			key.cliProof(t, testIssuer+"/oauth2/token", code, nil))
 		require.ErrorIs(t, err, fosite.ErrAuthorizationPending, "grant survives bad proofs")
 	})
 }

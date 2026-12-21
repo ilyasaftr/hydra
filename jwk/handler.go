@@ -242,7 +242,7 @@ type _ struct {
 type createJsonWebKeySetBody struct {
 	// JSON Web Key Algorithm
 	//
-	// The algorithm to be used for creating the key. Supports `RS256`, `ES256`, `ES512`, `HS512`, and `HS256`.
+	// The algorithm to be used for creating the key. Supports `RS256`, `RS512`, `ES256`, `ES512`, `EdDSA`, `ML-DSA-44`, `ML-DSA-65`, `ML-DSA-87`, `HS512`, and `HS256`.
 	//
 	// required: true
 	Algorithm string `json:"alg"`

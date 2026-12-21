@@ -6,6 +6,8 @@ package fosite
 import (
 	"context"
 	"crypto/ecdsa"
+	"crypto/ed25519"
+	"crypto/mldsa"
 	"crypto/rsa"
 	"encoding/json"
 	"fmt"
@@ -32,16 +34,16 @@ type ClientAuthenticationStrategy func(context.Context, *http.Request, url.Value
 // #nosec:gosec G101 - False Positive
 const clientAssertionJWTBearerType = "urn:ietf:params:oauth:client-assertion-type:jwt-bearer"
 
-func (f *Fosite) findClientPublicJWK(ctx context.Context, oidcClient OpenIDConnectClient, t *jwt.Token, expectsRSAKey bool) (jwk interface{}, err error) {
+func (f *Fosite) findClientPublicJWK(ctx context.Context, oidcClient OpenIDConnectClient, t *jwt.Token) (jwk interface{}, err error) {
 	ctx, span := trace.SpanFromContext(ctx).TracerProvider().Tracer("github.com/ory/hydra/v2/fosite").Start(ctx, "Fosite.findClientPublicJWK",
 		trace.WithAttributes(
 			attribute.String("jwks_uri", oidcClient.GetJSONWebKeysURI()),
-			attribute.Bool("expects_rsa_key", expectsRSAKey),
+			attribute.String("alg", string(t.Method)),
 		))
 	defer otelx.End(span, &err)
 
 	if set := oidcClient.GetJSONWebKeys(); set != nil {
-		return findPublicKey(t, set, expectsRSAKey)
+		return findPublicKey(t, set)
 	}
 
 	if location := oidcClient.GetJSONWebKeysURI(); len(location) > 0 {
@@ -50,7 +52,7 @@ func (f *Fosite) findClientPublicJWK(ctx context.Context, oidcClient OpenIDConne
 			return nil, err
 		}
 
-		if key, err := findPublicKey(t, keys, expectsRSAKey); err == nil {
+		if key, err := findPublicKey(t, keys); err == nil {
 			return key, nil
 		}
 
@@ -59,7 +61,7 @@ func (f *Fosite) findClientPublicJWK(ctx context.Context, oidcClient OpenIDConne
 			return nil, err
 		}
 
-		return findPublicKey(t, keys, expectsRSAKey)
+		return findPublicKey(t, keys)
 	}
 
 	return nil, errorsx.WithStack(ErrInvalidClient.WithHint("The OAuth 2.0 Client has no JSON Web Keys set registered, but they are needed to complete the request."))
@@ -145,12 +147,12 @@ func (f *Fosite) DefaultClientAuthenticationStrategy(ctx context.Context, r *htt
 			span.SetAttributes(attribute.String("token.method", string(t.Method)))
 
 			switch t.Method {
-			case jose.RS256, jose.RS384, jose.RS512:
-				return f.findClientPublicJWK(ctx, oidcClient, t, true)
-			case jose.ES256, jose.ES384, jose.ES512:
-				return f.findClientPublicJWK(ctx, oidcClient, t, false)
-			case jose.PS256, jose.PS384, jose.PS512:
-				return f.findClientPublicJWK(ctx, oidcClient, t, true)
+			case jose.RS256, jose.RS384, jose.RS512,
+				jose.ES256, jose.ES384, jose.ES512,
+				jose.PS256, jose.PS384, jose.PS512,
+				jose.EdDSA,
+				jose.MLDSA44, jose.MLDSA65, jose.MLDSA87:
+				return f.findClientPublicJWK(ctx, oidcClient, t)
 			case jose.HS256, jose.HS384, jose.HS512:
 				return nil, errorsx.WithStack(ErrInvalidClient.WithHint("This authorization server does not support client authentication method 'client_secret_jwt'."))
 			default:
@@ -296,7 +298,11 @@ func (f *Fosite) checkClientSecret(ctx context.Context, client Client, clientSec
 	return err
 }
 
-func findPublicKey(t *jwt.Token, set *jose.JSONWebKeySet, expectsRSAKey bool) (interface{}, error) {
+// findPublicKey selects the client's public key for the token's alg
+// from a (possibly mixed-algorithm) JWKS. Keys of other families are
+// skipped, so a set holding both RSA and AKP keys resolves either
+// algorithm; an ML-DSA key must also match the parameter set.
+func findPublicKey(t *jwt.Token, set *jose.JSONWebKeySet) (interface{}, error) {
 	keys := set.Keys
 	if len(keys) == 0 {
 		return nil, errorsx.WithStack(ErrInvalidRequest.WithHintf("The retrieved JSON Web Key Set does not contain any key."))
@@ -315,22 +321,37 @@ func findPublicKey(t *jwt.Token, set *jose.JSONWebKeySet, expectsRSAKey bool) (i
 		if key.Use != "sig" {
 			continue
 		}
-		if expectsRSAKey {
+		if key.Algorithm != "" && key.Algorithm != string(t.Method) {
+			continue
+		}
+		switch t.Method {
+		case jose.RS256, jose.RS384, jose.RS512, jose.PS256, jose.PS384, jose.PS512:
 			if k, ok := key.Key.(*rsa.PublicKey); ok {
 				return k, nil
 			}
-		} else {
+		case jose.ES256, jose.ES384, jose.ES512:
 			if k, ok := key.Key.(*ecdsa.PublicKey); ok {
 				return k, nil
+			}
+		case jose.EdDSA:
+			if k, ok := key.Key.(ed25519.PublicKey); ok {
+				return k, nil
+			}
+		case jose.MLDSA44, jose.MLDSA65, jose.MLDSA87:
+			if k, ok := key.Key.(*mldsa.PublicKey); ok {
+				want := map[jose.SignatureAlgorithm]mldsa.Parameters{
+					jose.MLDSA44: mldsa.MLDSA44(),
+					jose.MLDSA65: mldsa.MLDSA65(),
+					jose.MLDSA87: mldsa.MLDSA87(),
+				}[t.Method]
+				if k.Parameters() == want {
+					return k, nil
+				}
 			}
 		}
 	}
 
-	if expectsRSAKey {
-		return nil, errorsx.WithStack(ErrInvalidRequest.WithHintf("Unable to find RSA public key with use='sig' for kid '%s' in JSON Web Key Set.", kid))
-	} else {
-		return nil, errorsx.WithStack(ErrInvalidRequest.WithHintf("Unable to find ECDSA public key with use='sig' for kid '%s' in JSON Web Key Set.", kid))
-	}
+	return nil, errorsx.WithStack(ErrInvalidRequest.WithHintf("Unable to find public key with use='sig' for alg '%s' and kid '%s' in JSON Web Key Set.", t.Method, kid))
 }
 
 func clientCredentialsFromRequest(r *http.Request, form url.Values) (clientID, clientSecret string, err error) {

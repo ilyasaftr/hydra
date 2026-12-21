@@ -112,6 +112,44 @@ type DeviceDPoPRequiredClientsProvider interface {
 	GetDeviceDPoPRequiredClients(ctx context.Context) []string
 }
 
+// DPoPConfig mirrors the oauth2.dpop.* configuration block. The shape
+// (keys, alg spellings, 8 KiB proof cap) follows upstream Ory so a
+// later rebase deletes this instead of translating it. Two Klawu
+// divergences are deliberate and documented in the config schema:
+// Enabled defaults to true (the fork's dpop_required_clients binding
+// is always-on; upstream defaults to false), and the only accepted
+// algorithm is ML-DSA-44 (pure post-quantum, ES256 dropped in the dev
+// phase; ML-DSA-65/87 proofs exceed the header cap).
+type DPoPConfig struct {
+	Enabled           bool
+	AllowedAlgorithms []string
+	ProofMaxAge       time.Duration
+	ProofMaxSkew      time.Duration
+	// ReplayProtection is "jti" (the only implemented mode). "nonce"
+	// is rejected at verification time, failing closed, until server
+	// nonces are implemented.
+	ReplayProtection string
+}
+
+// DefaultDPoPConfig returns the effective configuration when no
+// provider supplies one, and the per-field defaults providers apply
+// for unset values.
+func DefaultDPoPConfig() DPoPConfig {
+	return DPoPConfig{
+		Enabled:           true,
+		AllowedAlgorithms: []string{"ML-DSA-44"},
+		ProofMaxAge:       60 * time.Second,
+		ProofMaxSkew:      5 * time.Second,
+		ReplayProtection:  "jti",
+	}
+}
+
+// DPoPConfigProvider is optional: handlers type-assert for it and use
+// DefaultDPoPConfig when the config does not implement it.
+type DPoPConfigProvider interface {
+	GetDPoPConfig(ctx context.Context) DPoPConfig
+}
+
 // BCryptCostProvider returns the provider for configuring the BCrypt hash cost.
 type BCryptCostProvider interface {
 	// GetBCryptCost returns the BCrypt  hash cost.

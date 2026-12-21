@@ -6,9 +6,7 @@ package oauth2_test
 import (
 	"context"
 	"crypto"
-	"crypto/ecdsa"
-	"crypto/elliptic"
-	"crypto/rand"
+	"crypto/mldsa"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
@@ -52,10 +50,10 @@ func TestDeviceCodeDPoPBinding(t *testing.T) {
 	}
 	require.NoError(t, reg.ClientManager().CreateClient(ctx, c))
 
-	newKey := func() (*ecdsa.PrivateKey, string) {
-		priv, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	newKey := func() (*mldsa.PrivateKey, string) {
+		priv, err := mldsa.GenerateKey(mldsa.MLDSA44())
 		require.NoError(t, err)
-		tp, err := (&jose.JSONWebKey{Key: &priv.PublicKey}).Thumbprint(crypto.SHA256)
+		tp, err := (&jose.JSONWebKey{Key: priv.PublicKey(), Algorithm: string(jose.MLDSA44)}).Thumbprint(crypto.SHA256)
 		require.NoError(t, err)
 		return priv, base64.RawURLEncoding.EncodeToString(tp)
 	}
@@ -63,7 +61,7 @@ func TestDeviceCodeDPoPBinding(t *testing.T) {
 	thiefKey, _ := newKey()
 
 	jti := 0
-	proof := func(priv *ecdsa.PrivateKey, htu, deviceCode string) string {
+	proof := func(priv *mldsa.PrivateKey, htu, deviceCode string) string {
 		jti++
 		claims := map[string]interface{}{
 			"jti": fmt.Sprintf("e2e-%d", jti),
@@ -78,9 +76,9 @@ func TestDeviceCodeDPoPBinding(t *testing.T) {
 		payload, err := json.Marshal(claims)
 		require.NoError(t, err)
 		signer, err := jose.NewSigner(
-			jose.SigningKey{Algorithm: jose.ES256, Key: priv},
+			jose.SigningKey{Algorithm: jose.MLDSA44, Key: priv},
 			(&jose.SignerOptions{}).WithType("dpop+jwt").
-				WithHeader("jwk", jose.JSONWebKey{Key: &priv.PublicKey}),
+				WithHeader("jwk", jose.JSONWebKey{Key: priv.PublicKey(), Algorithm: string(jose.MLDSA44), Use: "sig"}),
 		)
 		require.NoError(t, err)
 		obj, err := signer.Sign(payload)
@@ -116,7 +114,7 @@ func TestDeviceCodeDPoPBinding(t *testing.T) {
 			"client_id":   {"klawu-cli"},
 		}, dpopProof)
 	}
-	tokenProof := func(priv *ecdsa.PrivateKey, code string) string {
+	tokenProof := func(priv *mldsa.PrivateKey, code string) string {
 		return proof(priv, publicTS.URL+"/oauth2/token", code)
 	}
 

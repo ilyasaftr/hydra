@@ -1,7 +1,7 @@
 // Copyright © 2026 Ory Corp
 // SPDX-License-Identifier: Apache-2.0
 
-package rfc8628
+package dpop
 
 import (
 	"context"
@@ -28,30 +28,41 @@ import (
 	"github.com/ory/hydra/v2/fosite"
 )
 
-// This file implements a Klawu profile of RFC 9449 (DPoP) applied to the
-// RFC 8628 device authorization grant. It is not an implementation of any
-// IETF draft for DPoP in the device flow; the profile is:
+// Package dpop implements a Klawu profile of RFC 9449 (DPoP) binding for
+// the authorization code grant (RFC 9449 section 10) and the RFC 8628
+// device authorization grant. It is not an implementation of any IETF
+// draft for DPoP in the device flow; the profile is:
 //
-//   - The client binds a device code to its key by sending dpop_jkt (the
-//     RFC 7638 SHA-256 thumbprint of its public key) at device authorization
-//     time. Clients listed in the required-clients configuration must do so;
-//     other clients may opt in and are then bound just the same.
-//   - Every poll of a bound device code must carry a fresh DPoP proof signed
-//     by the bound key. In addition to the RFC 9449 proof checks, the proof
-//     must contain c_s256, the base64url SHA-256 hash of the device_code as
-//     presented, so a proof cannot be replayed against another code.
+//   - The client binds a code to its key by sending dpop_jkt (the RFC 7638
+//     SHA-256 thumbprint of its public key) at authorization time: on the
+//     authorization request for the code flow, or at device authorization
+//     time for the device flow. Clients listed in the required-clients
+//     configuration must do so; other clients may opt in and are then
+//     bound just the same.
+//   - Redeeming a bound code (a device-code poll, or the authorization
+//     code token exchange) must carry a fresh DPoP proof signed by the
+//     bound key. In addition to the RFC 9449 proof checks, the proof must
+//     contain c_s256, the base64url SHA-256 hash of the code as presented
+//     (the OpenID Connect Key Binding code hash), so a proof cannot be
+//     replayed against another code.
 //   - Only ES256 proofs with an embedded public EC JWK are accepted, and no
 //     server nonces are issued. The optional exp/nbf claims and JWK alg/use
 //     members that common DPoP libraries emit are tolerated and validated;
 //     everything else outside the allowlists is still rejected.
+//   - token_type stays "bearer" even for bound codes, a deliberate
+//     deviation from RFC 9449 section 5: every other grant in this server
+//     issues bearer tokens and existing clients and resource servers key
+//     off that label. The binding contract is cnf.jkt in introspection
+//     (and the session extra claims), which a resource server must check
+//     before accepting the token.
 //
-// A stolen device code is therefore useless without the bound private key,
-// and the authorization state (pending, denied, expired) is only disclosed
-// to a poll that proves possession of that key.
+// A stolen code is therefore useless without the bound private key, and
+// the code state (pending, denied, expired, already used) is only
+// disclosed to a request that proves possession of that key.
 
 const (
-	// dpopHeader is the HTTP header carrying the DPoP proof (RFC 9449 §4).
-	dpopHeader = "DPoP"
+	// Header is the HTTP header carrying the DPoP proof (RFC 9449 §4).
+	Header = "DPoP"
 
 	// maxProofSize bounds proof parsing work per request.
 	maxProofSize = 8 << 10
@@ -70,22 +81,22 @@ const (
 // checked against issuer + path, never against the request Host header, so
 // a proof cannot be minted for a spoofed host.
 const (
-	deviceAuthPath = "/oauth2/device/auth"
-	tokenPath      = "/oauth2/token"
+	DeviceAuthPath = "/oauth2/device/auth"
+	TokenPath      = "/oauth2/token"
 )
 
-// errDPoPWrongKey marks a proof that is well-formed and validly signed, but
-// by a key other than the one the device code is bound to. Callers must map
-// it to a generic invalid_grant, identical to an unknown device code, so
-// polling cannot be used as an oracle for the bound key or code state.
-var errDPoPWrongKey = errors.New("dpop proof key does not match the bound key")
+// ErrWrongKey marks a proof that is well-formed and validly signed, but
+// by a key other than the one the code is bound to. Callers must map it
+// to a generic invalid_grant, identical to an unknown code, so redemption
+// cannot be used as an oracle for the bound key or code state.
+var ErrWrongKey = errors.New("dpop proof key does not match the bound key")
 
-// errDPoPReplay marks a proof whose jti was already consumed.
-var errDPoPReplay = errors.New("dpop proof jti already used")
+// ErrReplay marks a proof whose jti was already consumed.
+var ErrReplay = errors.New("dpop proof jti already used")
 
-// errDPoPStorage marks a replay-store failure. Verification fails closed:
+// ErrStorage marks a replay-store failure. Verification fails closed:
 // no state is disclosed and no token is issued.
-var errDPoPStorage = errors.New("dpop proof replay store failure")
+var ErrStorage = errors.New("dpop proof replay store failure")
 
 // jtiBlacklist is the replay store. The SQL persister and the memory store
 // both implement it through fosite.ClientManager; SetClientAssertionJWT must
@@ -102,19 +113,109 @@ func blacklistFromStorage(storage any) (jtiBlacklist, bool) {
 	return b, ok
 }
 
-// requiredClients returns the configured clients that must bind device codes
-// to a DPoP key, or nil if the config does not provide the setting.
-func requiredClients(ctx context.Context, config any) []string {
+// RequiredClients returns the configured clients that must bind codes to
+// a DPoP key, or nil if the config does not provide the setting. The
+// generalized provider is preferred; the device-only provider is the
+// legacy fallback for configurations that only implement that one. A
+// provider that implements both is responsible for merging the two lists
+// (the Hydra config provider unions the generalized and legacy keys), so
+// this function never merges on its own and cannot double-count.
+func RequiredClients(ctx context.Context, config any) []string {
+	if p, ok := config.(fosite.DPoPRequiredClientsProvider); ok {
+		return p.GetDPoPRequiredClients(ctx)
+	}
 	if p, ok := config.(fosite.DeviceDPoPRequiredClientsProvider); ok {
 		return p.GetDeviceDPoPRequiredClients(ctx)
 	}
 	return nil
 }
 
-// issuerEndpoint derives the public endpoint URL for path from the configured
+// IsRequiredClient reports whether clientID must bind its codes to a DPoP
+// key under the given configuration.
+func IsRequiredClient(ctx context.Context, config any, clientID string) bool {
+	return slices.Contains(RequiredClients(ctx, config), clientID)
+}
+
+// ValidateBindingParameter checks the dpop_jkt form parameter of an
+// authorization or device authorization request. A duplicate or malformed
+// value, or a missing value for a client that must bind, is an
+// invalid_request and no code may be issued; requiredHint explains the
+// missing case for the flow at hand. It returns the validated thumbprint,
+// or "" for an unbound request from a client that may opt out.
+func ValidateBindingParameter(form url.Values, clientID string, required []string, requiredHint string) (string, error) {
+	values := form[fosite.DPoPJKTFormParameter]
+	if len(values) > 1 {
+		return "", errorsx.WithStack(fosite.ErrInvalidRequest.WithHint("The dpop_jkt parameter must not be sent more than once."))
+	}
+	jkt := ""
+	if len(values) == 1 {
+		jkt = values[0]
+		if !ValidJKT(jkt) {
+			return "", errorsx.WithStack(fosite.ErrInvalidRequest.WithHint("The dpop_jkt parameter must be the base64url-encoded SHA-256 thumbprint of the DPoP public key."))
+		}
+	}
+	if jkt == "" && slices.Contains(required, clientID) {
+		return "", errorsx.WithStack(fosite.ErrInvalidRequest.WithHint(requiredHint))
+	}
+	return jkt, nil
+}
+
+// ValidateAuthorizeBinding enforces the binding parameter on an
+// authorization request. It runs before login and consent in the Hydra
+// handler (so a required client without dpop_jkt fails fast instead of
+// after consent) and again in the fosite authorize handlers that issue
+// the code or implicit token, for embeddings that do not go through the
+// Hydra handler. It is stateless, so running it twice is harmless.
+func ValidateAuthorizeBinding(ctx context.Context, config any, ar fosite.AuthorizeRequester) error {
+	_, err := ValidateBindingParameter(
+		ar.GetRequestForm(),
+		ar.GetClient().GetID(),
+		RequiredClients(ctx, config),
+		"This client must bind the authorization code to a DPoP key by sending dpop_jkt.",
+	)
+	return err
+}
+
+// HeadersFromContext returns the DPoP proof header values of the raw
+// request the caller put in the context under fosite.RequestContextKey,
+// or nil if there is none.
+func HeadersFromContext(ctx context.Context) []string {
+	if req, ok := ctx.Value(fosite.RequestContextKey).(*http.Request); ok && req != nil {
+		return req.Header.Values(Header)
+	}
+	return nil
+}
+
+// VerifyBoundCode requires a valid DPoP proof for redeeming a bound code
+// at the token endpoint, consuming the proof jti on success. An empty
+// jkt means the code is unbound and redemption proceeds as before. The
+// returned error is already mapped for the client: a wrong key is the
+// generic invalid_grant, a missing, malformed, replayed or mismatched
+// proof is invalid_dpop_proof, and a replay-store failure fails closed.
+// Callers must run this before disclosing code state, before revoking
+// tokens for a reused code, and before anything that consumes the code
+// (PKCE session deletion, code invalidation), so a failed proof leaves
+// the grant intact for the right key.
+func VerifyBoundCode(ctx context.Context, storage, config any, jkt, code string) error {
+	if jkt == "" {
+		return nil
+	}
+	err := VerifyProof(ctx, storage, HeadersFromContext(ctx), Expectation{
+		HTU:             IssuerEndpoint(ctx, config, TokenPath),
+		BoundJKT:        jkt,
+		Code:            code,
+		RequireCodeHash: true,
+	}, time.Now().UTC())
+	if err != nil {
+		return MapProofError(err)
+	}
+	return nil
+}
+
+// IssuerEndpoint derives the public endpoint URL for path from the configured
 // issuer URL. It returns "" if no usable issuer is configured, in which case
 // proof verification fails closed.
-func issuerEndpoint(ctx context.Context, config any, path string) string {
+func IssuerEndpoint(ctx context.Context, config any, path string) string {
 	p, ok := config.(fosite.AccessTokenIssuerProvider)
 	if !ok {
 		return ""
@@ -128,9 +229,9 @@ func issuerEndpoint(ctx context.Context, config any, path string) string {
 	return issuer + path
 }
 
-// validJKT reports whether s is a well-formed RFC 7638 SHA-256 thumbprint:
+// ValidJKT reports whether s is a well-formed RFC 7638 SHA-256 thumbprint:
 // 43 base64url characters decoding to 32 bytes, in canonical encoding.
-func validJKT(s string) bool {
+func ValidJKT(s string) bool {
 	if len(s) != 43 {
 		return false
 	}
@@ -139,26 +240,30 @@ func validJKT(s string) bool {
 		base64.RawURLEncoding.EncodeToString(b) == s
 }
 
-// proofExpectation describes what a DPoP proof must prove.
-type proofExpectation struct {
-	// htu is the exact public endpoint URL the proof must be made for.
-	htu string
-	// boundJKT is the thumbprint the proof key must match.
-	boundJKT string
-	// deviceCode, when non-empty, must be hashed into the c_s256 claim.
-	// It is empty at device authorization time, where no code exists yet and
-	// c_s256 must be absent.
-	deviceCode string
+// Expectation describes what a DPoP proof must prove.
+type Expectation struct {
+	// HTU is the exact public endpoint URL the proof must be made for.
+	HTU string
+	// BoundJKT is the thumbprint the proof key must match.
+	BoundJKT string
+	// Code is the code as presented, hashed into the c_s256 claim when
+	// RequireCodeHash is set.
+	Code string
+	// RequireCodeHash requires the c_s256 claim to hash Code. It is false
+	// at device authorization time, where no code exists yet and c_s256
+	// must be absent.
+	RequireCodeHash bool
 }
 
-// verifyProof checks the single DPoP header value against exp and, on
+// VerifyProof checks the single DPoP header value against exp and, on
 // success, atomically consumes the proof jti so the proof cannot be
-// replayed, including on a later poll that returns authorization_pending.
+// replayed, including on a later device poll that returns
+// authorization_pending.
 //
-// Error mapping is the caller's job: errDPoPWrongKey must become a generic
-// invalid_grant, errDPoPReplay and malformed proofs invalid_dpop_proof, and
+// Error mapping is the caller's job: ErrWrongKey must become a generic
+// invalid_grant, ErrReplay and malformed proofs invalid_dpop_proof, and
 // any other error (replay-store failure) must fail closed.
-func verifyProof(ctx context.Context, storage any, headers []string, exp proofExpectation, now time.Time) error {
+func VerifyProof(ctx context.Context, storage any, headers []string, exp Expectation, now time.Time) error {
 	if len(headers) != 1 {
 		return fmt.Errorf("expected exactly one DPoP header, got %d", len(headers))
 	}
@@ -166,7 +271,7 @@ func verifyProof(ctx context.Context, storage any, headers []string, exp proofEx
 	if len(proof) == 0 || len(proof) > maxProofSize {
 		return errors.New("dpop proof has an invalid size")
 	}
-	if exp.htu == "" {
+	if exp.HTU == "" {
 		return errors.New("no issuer URL configured to verify dpop htu against")
 	}
 
@@ -193,21 +298,21 @@ func verifyProof(ctx context.Context, storage any, headers []string, exp proofEx
 	if err := claims.validate(exp, now); err != nil {
 		return err
 	}
-	if subtle.ConstantTimeCompare([]byte(thumbprint), []byte(exp.boundJKT)) != 1 {
-		return errDPoPWrongKey
+	if subtle.ConstantTimeCompare([]byte(thumbprint), []byte(exp.BoundJKT)) != 1 {
+		return ErrWrongKey
 	}
 
 	blacklist, ok := blacklistFromStorage(storage)
 	if !ok {
-		return fmt.Errorf("%w: storage does not provide a jti blacklist", errDPoPStorage)
+		return fmt.Errorf("%w: storage does not provide a jti blacklist", ErrStorage)
 	}
 	// Namespaced by thumbprint so one key cannot burn another key's jtis.
 	key := "dpop:" + thumbprint + ":" + claims.jti
 	if err := blacklist.SetClientAssertionJWT(ctx, key, claims.iat.Add(proofBlacklist)); err != nil {
 		if errors.Is(err, fosite.ErrJTIKnown) {
-			return errDPoPReplay
+			return ErrReplay
 		}
-		return fmt.Errorf("%w: consume dpop proof jti: %w", errDPoPStorage, err)
+		return fmt.Errorf("%w: consume dpop proof jti: %w", ErrStorage, err)
 	}
 	return nil
 }
@@ -341,14 +446,14 @@ func parseProofClaims(payload []byte) (*proofClaims, error) {
 	return c, nil
 }
 
-func (c *proofClaims) validate(exp proofExpectation, now time.Time) error {
+func (c *proofClaims) validate(exp Expectation, now time.Time) error {
 	if c.jti == "" || len(c.jti) > maxJTICharCount {
 		return errors.New("dpop proof jti is missing or too long")
 	}
 	if c.htm != http.MethodPost {
 		return errors.New("dpop proof htm must be POST")
 	}
-	if c.htu != exp.htu {
+	if c.htu != exp.HTU {
 		return errors.New("dpop proof htu does not match the endpoint URL")
 	}
 	if age := now.Sub(c.iat); age > proofMaxAge || age < -proofMaxSkew {
@@ -365,32 +470,32 @@ func (c *proofClaims) validate(exp proofExpectation, now time.Time) error {
 			return errors.New("dpop proof exp is too far after iat")
 		}
 	}
-	if exp.deviceCode == "" {
+	if !exp.RequireCodeHash {
 		if c.hasCS {
-			return errors.New("dpop proof c_s256 is not applicable at device authorization")
+			return errors.New("dpop proof c_s256 is not applicable for this request")
 		}
 		return nil
 	}
-	sum := sha256.Sum256([]byte(exp.deviceCode))
+	sum := sha256.Sum256([]byte(exp.Code))
 	want := base64.RawURLEncoding.EncodeToString(sum[:])
 	if !c.hasCS || subtle.ConstantTimeCompare([]byte(c.cS256), []byte(want)) != 1 {
-		return errors.New("dpop proof c_s256 does not match the device code")
+		return errors.New("dpop proof c_s256 does not match the code")
 	}
 	return nil
 }
 
-// mapProofError converts a verifyProof error into the client-visible error.
-// A wrong key is indistinguishable from an unknown device code: same error,
-// no hint, no debug, so polling is not an oracle for the bound key or the
+// MapProofError converts a VerifyProof error into the client-visible error.
+// A wrong key is indistinguishable from an unknown code: same error, no
+// hint, no debug, so redemption is not an oracle for the bound key or the
 // code state. Malformed, missing, expired, replayed and mismatched proofs
 // are invalid_dpop_proof and retryable with a fresh proof; the grant
 // survives. Replay-store failures fail closed as a server error.
-func mapProofError(err error) error {
+func MapProofError(err error) error {
 	switch {
-	case errors.Is(err, errDPoPWrongKey):
+	case errors.Is(err, ErrWrongKey):
 		// The cause is for server-side logs only; it is not rendered.
 		return errorsx.WithStack(fosite.ErrInvalidGrant.WithWrap(err))
-	case errors.Is(err, errDPoPStorage):
+	case errors.Is(err, ErrStorage):
 		return errorsx.WithStack(fosite.ErrServerError.WithWrap(err).WithDebug(err.Error()))
 	default:
 		return errorsx.WithStack(fosite.ErrInvalidDPoPProof)

@@ -578,3 +578,41 @@ func TestDeviceDPoPRequiredClients(t *testing.T) {
 	p = newProvider(t, configx.WithValue(KeyDeviceDPoPRequiredClients, []string{"klawu-cli"}))
 	assert.Equal(t, []string{"klawu-cli"}, p.GetDeviceDPoPRequiredClients(ctx))
 }
+
+func TestDPoPRequiredClients(t *testing.T) {
+	ctx := t.Context()
+	for _, tc := range []struct {
+		d    string
+		vals map[string]any
+		e    []string
+	}{
+		{
+			d:    "none configured",
+			vals: map[string]any{},
+			e:    []string{},
+		},
+		{
+			d:    "legacy device key only, as in the live configuration",
+			vals: map[string]any{KeyDeviceDPoPRequiredClients: []string{"klawu-cli"}},
+			e:    []string{"klawu-cli"},
+		},
+		{
+			d:    "generalized key only",
+			vals: map[string]any{KeyDPoPRequiredClients: []string{"klawu-cli"}},
+			e:    []string{"klawu-cli"},
+		},
+		{
+			d: "union without duplicates",
+			vals: map[string]any{
+				KeyDPoPRequiredClients:       []string{"a", "klawu-cli"},
+				KeyDeviceDPoPRequiredClients: []string{"klawu-cli", "b"},
+			},
+			e: []string{"a", "klawu-cli", "b"},
+		},
+	} {
+		t.Run(tc.d, func(t *testing.T) {
+			p := newProvider(t, configx.WithValues(tc.vals))
+			assert.Equal(t, tc.e, p.GetDPoPRequiredClients(ctx))
+		})
+	}
+}

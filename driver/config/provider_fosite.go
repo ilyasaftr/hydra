@@ -5,6 +5,7 @@ package config
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"time"
 
@@ -115,10 +116,34 @@ func (p *DefaultProvider) GetUseLegacyErrorFormat(context.Context) bool {
 	return false
 }
 
-var _ fosite.DeviceDPoPRequiredClientsProvider = (*DefaultProvider)(nil)
+var (
+	_ fosite.DeviceDPoPRequiredClientsProvider = (*DefaultProvider)(nil)
+	_ fosite.DPoPRequiredClientsProvider       = (*DefaultProvider)(nil)
+)
 
-// GetDeviceDPoPRequiredClients returns the clients that must bind device
-// codes to a DPoP key by sending dpop_jkt at device authorization time.
+// GetDeviceDPoPRequiredClients returns the legacy device-only list of
+// clients that must bind codes to a DPoP key
+// (oauth2.device_authorization.dpop_required_clients).
 func (p *DefaultProvider) GetDeviceDPoPRequiredClients(ctx context.Context) []string {
 	return p.getProvider(ctx).Strings(KeyDeviceDPoPRequiredClients)
+}
+
+// GetDPoPRequiredClients returns the clients that must bind codes to a
+// DPoP key by sending dpop_jkt, on both the authorization endpoint and
+// the device authorization endpoint. It is the union of
+// oauth2.dpop_required_clients and the legacy
+// oauth2.device_authorization.dpop_required_clients key, so a deployment
+// that only sets the legacy key (as the live configuration does) keeps
+// requiring the binding and gains the authorization-code requirement
+// without a config change. To stop requiring the binding for a client,
+// remove it from both keys.
+func (p *DefaultProvider) GetDPoPRequiredClients(ctx context.Context) []string {
+	provider := p.getProvider(ctx)
+	required := provider.Strings(KeyDPoPRequiredClients)
+	for _, clientID := range provider.Strings(KeyDeviceDPoPRequiredClients) {
+		if !slices.Contains(required, clientID) {
+			required = append(required, clientID)
+		}
+	}
+	return required
 }

@@ -93,10 +93,21 @@ type DeviceProvider interface {
 	GetDeviceAuthTokenPollingInterval(ctx context.Context) time.Duration
 }
 
-// DeviceDPoPRequiredClientsProvider returns the provider for configuring the
-// clients that must bind device codes to a DPoP key. It is optional: handlers
+// DPoPRequiredClientsProvider returns the provider for configuring the
+// clients that must bind codes to a DPoP key, on both the authorization
+// endpoint (dpop_jkt on the authorization request, RFC 9449 section 10)
+// and the device authorization endpoint. It is optional: handlers
 // type-assert for it, and a config that does not implement it requires the
 // binding for no client (clients may still opt in per request).
+type DPoPRequiredClientsProvider interface {
+	GetDPoPRequiredClients(ctx context.Context) []string
+}
+
+// DeviceDPoPRequiredClientsProvider is the legacy device-only form of
+// DPoPRequiredClientsProvider, kept so configurations written before the
+// authorization-code binding keep working. Handlers prefer
+// DPoPRequiredClientsProvider and fall back to this one; a config that
+// implements both must merge the two lists in GetDPoPRequiredClients.
 type DeviceDPoPRequiredClientsProvider interface {
 	GetDeviceDPoPRequiredClients(ctx context.Context) []string
 }

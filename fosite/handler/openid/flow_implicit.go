@@ -9,6 +9,7 @@ import (
 	"github.com/ory/x/errorsx"
 
 	"github.com/ory/hydra/v2/fosite"
+	"github.com/ory/hydra/v2/fosite/handler/dpop"
 	"github.com/ory/hydra/v2/fosite/handler/oauth2"
 	"github.com/ory/hydra/v2/fosite/token/jwt"
 )
@@ -36,6 +37,12 @@ func (c *OpenIDConnectImplicitHandler) HandleAuthorizeEndpointRequest(ctx contex
 	}
 
 	ar.SetDefaultResponseMode(fosite.ResponseModeFragment)
+
+	// Same dpop_jkt validation as the code flow, so a required client
+	// cannot obtain an unbound token through the implicit flow.
+	if err := dpop.ValidateAuthorizeBinding(ctx, c.AuthorizeImplicitGrantTypeHandler.Config, ar); err != nil {
+		return err
+	}
 
 	if !ar.GetClient().GetGrantTypes().Has("implicit") {
 		return errorsx.WithStack(fosite.ErrInvalidGrant.WithHint("The OAuth 2.0 Client is not allowed to use the authorization grant 'implicit'."))

@@ -72,7 +72,7 @@ type Introspection struct {
 	Extra map[string]interface{} `json:"ext,omitempty"`
 
 	// Cnf is the confirmation claim (RFC 7800) binding the token to a key.
-	// It is set for tokens issued from a DPoP-bound device code; a resource
+	// It is set for tokens issued from a DPoP-bound authorization or device code; a resource
 	// server must require a DPoP proof from this key before accepting the
 	// token, even though token_type remains Bearer.
 	Cnf *Confirmation `json:"cnf,omitempty"`

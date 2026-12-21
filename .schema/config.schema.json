@@ -923,6 +923,19 @@
             }
           ]
         },
+        "dpop_required_clients": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [],
+          "description": "Client IDs that must bind codes to a DPoP key by sending the dpop_jkt parameter (the base64url SHA-256 thumbprint of the client public key, RFC 9449 section 10) on the authorization request and at device authorization time. Redeeming a bound authorization code, and every poll of a bound device code, must then carry a valid ES256 DPoP proof from that key. Clients not listed may opt in by sending dpop_jkt and are then bound just the same. The legacy oauth2.device_authorization.dpop_required_clients key is unioned into this list.",
+          "examples": [
+            [
+              "klawu-cli"
+            ]
+          ]
+        },
         "device_authorization": {
           "type": "object",
           "additionalProperties": false,
@@ -933,7 +946,7 @@
                 "type": "string"
               },
               "default": [],
-              "description": "Client IDs that must bind device codes to a DPoP key by sending the dpop_jkt parameter (the base64url SHA-256 thumbprint of the client public key) at device authorization time. Every poll of a bound device code must then carry a valid DPoP proof from that key. Clients not listed may opt in by sending dpop_jkt.",
+              "description": "Legacy alias of oauth2.dpop_required_clients, kept for backward compatibility. Client IDs listed here must bind both device codes and authorization codes to a DPoP key by sending the dpop_jkt parameter (the base64url SHA-256 thumbprint of the client public key) at authorization time. The effective required list is the union of this key and oauth2.dpop_required_clients; remove a client from both keys to stop requiring the binding. Clients not listed may opt in by sending dpop_jkt.",
               "examples": [
                 [
                   "klawu-cli"

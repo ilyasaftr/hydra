@@ -171,6 +171,7 @@ Class | Method | HTTP request | Description
  - [OidcUserInfo](docs/OidcUserInfo.md)
  - [RFC6749ErrorJson](docs/RFC6749ErrorJson.md)
  - [RejectOAuth2Request](docs/RejectOAuth2Request.md)
+ - [TokenConfirmation](docs/TokenConfirmation.md)
  - [TokenPagination](docs/TokenPagination.md)
  - [TokenPaginationHeaders](docs/TokenPaginationHeaders.md)
  - [TokenPaginationRequestParameters](docs/TokenPaginationRequestParameters.md)

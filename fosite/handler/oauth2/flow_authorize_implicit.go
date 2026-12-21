@@ -12,6 +12,7 @@ import (
 	"github.com/ory/x/errorsx"
 
 	"github.com/ory/hydra/v2/fosite"
+	"github.com/ory/hydra/v2/fosite/handler/dpop"
 )
 
 var _ fosite.AuthorizeEndpointHandler = (*AuthorizeImplicitGrantHandler)(nil)
@@ -35,6 +36,12 @@ func (c *AuthorizeImplicitGrantHandler) HandleAuthorizeEndpointRequest(ctx conte
 	}
 
 	ar.SetDefaultResponseMode(fosite.ResponseModeFragment)
+
+	// Same dpop_jkt validation as the code flow: a required client must
+	// not obtain an unbound token by switching to the implicit flow.
+	if err := dpop.ValidateAuthorizeBinding(ctx, c.Config, ar); err != nil {
+		return err
+	}
 
 	// Disabled because this is already handled at the authorize_request_handler
 	// if !ar.GetClient().GetResponseTypes().Has("token") {
@@ -63,6 +70,13 @@ func (c *AuthorizeImplicitGrantHandler) HandleAuthorizeEndpointRequest(ctx conte
 }
 
 func (c *AuthorizeImplicitGrantHandler) IssueImplicitAccessToken(ctx context.Context, ar fosite.AuthorizeRequester, resp fosite.AuthorizeResponder) error {
+	// Record a DPoP binding from dpop_jkt in the session extra claims
+	// before generating the token, and persist it in the stored form, so
+	// introspection surfaces cnf.jkt for implicit and hybrid tokens too.
+	if jkt := ar.GetRequestForm().Get(fosite.DPoPJKTFormParameter); jkt != "" {
+		fosite.SetDPoPConfirmation(ar.GetSession(), jkt)
+	}
+
 	// Only override expiry if none is set.
 	atLifespan := fosite.GetEffectiveLifespan(ar.GetClient(), fosite.GrantTypeImplicit, fosite.AccessToken, c.Config.GetAccessTokenLifespan(ctx))
 	if ar.GetSession().GetExpiresAt(fosite.AccessToken).IsZero() {
@@ -75,7 +89,7 @@ func (c *AuthorizeImplicitGrantHandler) IssueImplicitAccessToken(ctx context.Con
 		return errorsx.WithStack(fosite.ErrServerError.WithWrap(err).WithDebug(err.Error()))
 	}
 
-	if err := c.Storage.AccessTokenStorage().CreateAccessTokenSession(ctx, signature, ar.Sanitize([]string{})); err != nil {
+	if err := c.Storage.AccessTokenStorage().CreateAccessTokenSession(ctx, signature, ar.Sanitize([]string{fosite.DPoPJKTFormParameter})); err != nil {
 		return errorsx.WithStack(fosite.ErrServerError.WithWrap(err).WithDebug(err.Error()))
 	}
 

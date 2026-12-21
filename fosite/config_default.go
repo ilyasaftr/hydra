@@ -67,6 +67,7 @@ var (
 	_ PushedAuthorizeRequestHandlersProvider          = (*Config)(nil)
 	_ PushedAuthorizeRequestConfigProvider            = (*Config)(nil)
 	_ DeviceDPoPRequiredClientsProvider               = (*Config)(nil)
+	_ DPoPRequiredClientsProvider                     = (*Config)(nil)
 )
 
 type Config struct {
@@ -98,9 +99,16 @@ type Config struct {
 	// DeviceVerificationURL is the URL of the device verification endpoint, this is is included with the device code request responses
 	DeviceVerificationURL string
 
-	// DeviceDPoPRequiredClients lists client IDs that must send a dpop_jkt
-	// parameter at device authorization time, binding the device code to a
-	// DPoP key. Other clients may opt in by sending dpop_jkt.
+	// DPoPRequiredClients lists client IDs that must send a dpop_jkt
+	// parameter at authorization time (authorization request and device
+	// authorization request), binding the issued code to a DPoP key.
+	// Other clients may opt in by sending dpop_jkt.
+	DPoPRequiredClients []string
+
+	// DeviceDPoPRequiredClients is the legacy device-only form of
+	// DPoPRequiredClients. It is unioned into GetDPoPRequiredClients so
+	// existing configurations keep requiring the binding, now on both
+	// endpoints.
 	DeviceDPoPRequiredClients []string
 
 	// HashCost sets the cost of the password hashing cost. Defaults to 12.
@@ -581,8 +589,37 @@ func (c *Config) GetUserCodeSymbols(ctx context.Context) []rune {
 	return c.UserCodeSymbols
 }
 
-// GetDeviceDPoPRequiredClients returns the clients that must bind device
-// codes to a DPoP key.
+// GetDeviceDPoPRequiredClients returns the legacy device-only list of
+// clients that must bind codes to a DPoP key.
 func (c *Config) GetDeviceDPoPRequiredClients(_ context.Context) []string {
 	return c.DeviceDPoPRequiredClients
+}
+
+// GetDPoPRequiredClients returns the clients that must bind codes to a
+// DPoP key: the union of DPoPRequiredClients and the legacy
+// DeviceDPoPRequiredClients, without duplicates.
+func (c *Config) GetDPoPRequiredClients(_ context.Context) []string {
+	return unionStrings(c.DPoPRequiredClients, c.DeviceDPoPRequiredClients)
+}
+
+// unionStrings returns the elements of a and b without duplicates, in
+// first-seen order.
+func unionStrings(a, b []string) []string {
+	if len(a) == 0 {
+		return b
+	}
+	if len(b) == 0 {
+		return a
+	}
+	seen := make(map[string]bool, len(a)+len(b))
+	out := make([]string, 0, len(a)+len(b))
+	for _, list := range [][]string{a, b} {
+		for _, v := range list {
+			if !seen[v] {
+				seen[v] = true
+				out = append(out, v)
+			}
+		}
+	}
+	return out
 }

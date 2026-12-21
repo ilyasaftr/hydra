@@ -1,5 +1,5 @@
 - op: remove
-  path: /components/schemas/JSONRawMessage/type
+  path: /components/schemas/JSONRawMessage/$ref
 - op: remove
   path: /components/schemas/genericError/properties/details/type
 - op: remove

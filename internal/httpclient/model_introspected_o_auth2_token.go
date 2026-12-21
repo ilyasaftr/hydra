@@ -27,7 +27,8 @@ type IntrospectedOAuth2Token struct {
 	// Audience contains a list of the token's intended audiences.
 	Aud []string `json:"aud,omitempty"`
 	// ID is a client identifier for the OAuth 2.0 client that requested this token.
-	ClientId *string `json:"client_id,omitempty"`
+	ClientId *string            `json:"client_id,omitempty"`
+	Cnf      *TokenConfirmation `json:"cnf,omitempty"`
 	// Expires at is an integer timestamp, measured in the number of seconds since January 1 1970 UTC, indicating when this token will expire.
 	Exp *int64 `json:"exp,omitempty"`
 	// Extra is arbitrary data set by the session.
@@ -158,6 +159,38 @@ func (o *IntrospectedOAuth2Token) HasClientId() bool {
 // SetClientId gets a reference to the given string and assigns it to the ClientId field.
 func (o *IntrospectedOAuth2Token) SetClientId(v string) {
 	o.ClientId = &v
+}
+
+// GetCnf returns the Cnf field value if set, zero value otherwise.
+func (o *IntrospectedOAuth2Token) GetCnf() TokenConfirmation {
+	if o == nil || IsNil(o.Cnf) {
+		var ret TokenConfirmation
+		return ret
+	}
+	return *o.Cnf
+}
+
+// GetCnfOk returns a tuple with the Cnf field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *IntrospectedOAuth2Token) GetCnfOk() (*TokenConfirmation, bool) {
+	if o == nil || IsNil(o.Cnf) {
+		return nil, false
+	}
+	return o.Cnf, true
+}
+
+// HasCnf returns a boolean if a field has been set.
+func (o *IntrospectedOAuth2Token) HasCnf() bool {
+	if o != nil && !IsNil(o.Cnf) {
+		return true
+	}
+
+	return false
+}
+
+// SetCnf gets a reference to the given TokenConfirmation and assigns it to the Cnf field.
+func (o *IntrospectedOAuth2Token) SetCnf(v TokenConfirmation) {
+	o.Cnf = &v
 }
 
 // GetExp returns the Exp field value if set, zero value otherwise.
@@ -528,6 +561,9 @@ func (o IntrospectedOAuth2Token) ToMap() (map[string]interface{}, error) {
 	}
 	if !IsNil(o.ClientId) {
 		toSerialize["client_id"] = o.ClientId
+	}
+	if !IsNil(o.Cnf) {
+		toSerialize["cnf"] = o.Cnf
 	}
 	if !IsNil(o.Exp) {
 		toSerialize["exp"] = o.Exp

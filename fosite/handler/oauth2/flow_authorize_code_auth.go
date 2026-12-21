@@ -6,10 +6,12 @@ package oauth2
 import (
 	"context"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/ory/hydra/v2/fosite"
+	"github.com/ory/hydra/v2/fosite/handler/dpop"
 	"github.com/ory/x/errorsx"
 )
 
@@ -57,6 +59,18 @@ func (c *AuthorizeExplicitGrantHandler) HandleAuthorizeEndpointRequest(ctx conte
 
 	ar.SetDefaultResponseMode(fosite.ResponseModeQuery)
 
+	// Enforce the DPoP binding parameter (RFC 9449 section 10): a
+	// duplicate or malformed dpop_jkt, or a missing one for a client that
+	// must bind, is an invalid_request and no code is issued. A valid
+	// dpop_jkt is persisted with the code session through the sanitation
+	// allowlist below, so the token exchange can require a proof from
+	// the bound key. The Hydra handler already validated this before
+	// login and consent; validating again here covers direct fosite use
+	// and the value as reconstructed after the consent redirect.
+	if err := dpop.ValidateAuthorizeBinding(ctx, c.Config, ar); err != nil {
+		return err
+	}
+
 	// Disabled because this is already handled at the authorize_request_handler
 	// if !ar.GetClient().GetResponseTypes().Has("code") {
 	// 	 return errorsx.WithStack(fosite.ErrInvalidGrant)
@@ -102,9 +116,16 @@ func (c *AuthorizeExplicitGrantHandler) IssueAuthorizeCode(ctx context.Context, 
 }
 
 func (c *AuthorizeExplicitGrantHandler) GetSanitationWhiteList(ctx context.Context) []string {
-	if allowedList := c.Config.GetSanitationWhiteList(ctx); len(allowedList) > 0 {
-		return allowedList
+	allowedList := c.Config.GetSanitationWhiteList(ctx)
+	if len(allowedList) == 0 {
+		allowedList = []string{"code", "redirect_uri"}
 	}
 
-	return []string{"code", "redirect_uri"}
+	// The DPoP binding must survive into the stored code session even
+	// when a custom allowlist does not name it; dropping it would issue
+	// an unbound code for a bound authorization request.
+	if !slices.Contains(allowedList, fosite.DPoPJKTFormParameter) {
+		allowedList = append(slices.Clone(allowedList), fosite.DPoPJKTFormParameter)
+	}
+	return allowedList
 }

@@ -1092,10 +1092,11 @@ func (h *Handler) introspectOAuth2Token(w http.ResponseWriter, r *http.Request) 
 	// authoritative; the session extra claims are a fallback for tokens
 	// issued before the form value was persisted.
 	var cnf *Confirmation
-	if jkt := resp.GetAccessRequester().GetRequestForm().Get(fosite.DPoPJKTFormParameter); jkt != "" {
+	if jkt := fosite.DPoPBoundJKT(resp.GetAccessRequester()); jkt != "" {
 		cnf = &Confirmation{JKT: jkt}
-	} else if jkt := fosite.DPoPConfirmationJKT(session); jkt != "" {
-		cnf = &Confirmation{JKT: jkt}
+		// RFC 9449 section 6.2: a DPoP-bound token introspects with
+		// token_type "DPoP". Unbound tokens keep the existing "Bearer".
+		resp.AccessTokenType = fosite.DPoPAccessToken
 	}
 
 	w.Header().Set("Content-Type", "application/json;charset=UTF-8")

@@ -62,7 +62,7 @@ type Introspection struct {
 	// IssuerURL is a string representing the issuer of this token
 	Issuer string `json:"iss"`
 
-	// TokenType is the introspected token's type, typically `Bearer`.
+	// TokenType is the introspected token's type: `Bearer` for unbound tokens, `DPoP` for DPoP-bound tokens.
 	TokenType string `json:"token_type"`
 
 	// TokenUse is the introspected token's use, for example `access_token` or `refresh_token`.
@@ -72,9 +72,9 @@ type Introspection struct {
 	Extra map[string]interface{} `json:"ext,omitempty"`
 
 	// Cnf is the confirmation claim (RFC 7800) binding the token to a key.
-	// It is set for tokens issued from a DPoP-bound authorization or device code; a resource
+	// It is set for DPoP-bound tokens, whose token_type is `DPoP`; a resource
 	// server must require a DPoP proof from this key before accepting the
-	// token, even though token_type remains Bearer.
+	// token.
 	Cnf *Confirmation `json:"cnf,omitempty"`
 }
 

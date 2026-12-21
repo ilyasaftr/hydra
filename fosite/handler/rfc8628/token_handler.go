@@ -87,6 +87,10 @@ func (c *DeviceCodeTokenEndpointHandler) PopulateTokenEndpointResponse(ctx conte
 	if jkt := ar.GetRequestForm().Get(fosite.DPoPJKTFormParameter); jkt != "" {
 		requester.GetRequestForm().Set(fosite.DPoPJKTFormParameter, jkt)
 		fosite.SetDPoPConfirmation(requester.GetSession(), jkt)
+	} else {
+		// An unbound code cannot gain a binding from a client-supplied
+		// dpop_jkt on the poll.
+		requester.GetRequestForm().Del(fosite.DPoPJKTFormParameter)
 	}
 
 	for _, scope := range ar.GetGrantedScopes() {
@@ -130,9 +134,9 @@ func (c *DeviceCodeTokenEndpointHandler) PopulateTokenEndpointResponse(ctx conte
 
 	lifeSpan := fosite.GetEffectiveLifespan(requester.GetClient(), c.getGrantType(requester), fosite.AccessToken, c.Config.GetAccessTokenLifespan(ctx))
 	responder.SetAccessToken(accessToken)
-	// token_type stays "bearer" even for DPoP-bound codes; see the profile
-	// note in handler/dpop.
-	responder.SetTokenType("bearer")
+	// Bound tokens are labeled "DPoP" (RFC 9449 section 5); unbound
+	// tokens keep "bearer". See the profile note in handler/dpop.
+	responder.SetTokenType(fosite.AccessTokenType(requester))
 	responder.SetExpiresIn(getExpiresIn(requester, fosite.AccessToken, lifeSpan, time.Now().UTC()))
 	responder.SetScopes(requester.GetGrantedScopes())
 	if refreshToken != "" {

@@ -273,7 +273,7 @@ func TestAuthCodeDPoPBinding(t *testing.T) {
 	goodProof := proof(deviceKey, code)
 	status, body = exchange("klawu-cli", code, verifier, goodProof, nil)
 	require.Equal(t, http.StatusOK, status, body.Raw)
-	assert.Equal(t, "bearer", body.Get("token_type").Str)
+	assert.Equal(t, "DPoP", body.Get("token_type").Str)
 	accessToken := body.Get("access_token").Str
 	refreshToken := body.Get("refresh_token").Str
 	require.NotEmpty(t, accessToken)
@@ -282,7 +282,7 @@ func TestAuthCodeDPoPBinding(t *testing.T) {
 	introspected := testhelpers.IntrospectToken(t, accessToken, adminTS)
 	require.True(t, introspected.Get("active").Bool(), introspected.Raw)
 	assert.Equal(t, jkt, introspected.Get("cnf.jkt").Str)
-	assert.Equal(t, "Bearer", introspected.Get("token_type").Str)
+	assert.Equal(t, "DPoP", introspected.Get("token_type").Str)
 
 	// Replaying the exact proof is a replay, even against the used code.
 	status, body = exchange("klawu-cli", code, verifier, goodProof, nil)
@@ -312,9 +312,11 @@ func TestAuthCodeDPoPBinding(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, res.Body.Close())
 	require.Equal(t, http.StatusOK, res.StatusCode, string(refreshBody))
+	assert.Equal(t, "DPoP", gjson.GetBytes(refreshBody, "token_type").Str)
 	refreshed := testhelpers.IntrospectToken(t, gjson.GetBytes(refreshBody, "access_token").Str, adminTS)
 	require.True(t, refreshed.Get("active").Bool(), refreshed.Raw)
 	assert.Equal(t, jkt, refreshed.Get("cnf.jkt").Str)
+	assert.Equal(t, "DPoP", refreshed.Get("token_type").Str)
 
 	// PKCE is still required at redemption: a valid proof without the
 	// verifier does not redeem a bound code.
@@ -335,8 +337,10 @@ func TestAuthCodeDPoPBinding(t *testing.T) {
 	assert.Equal(t, "invalid_dpop_proof", body.Get("error").Str, body.Raw)
 	status, body = exchange("other-app", optInCode, verifier, proof(deviceKey, optInCode), nil)
 	require.Equal(t, http.StatusOK, status, body.Raw)
+	assert.Equal(t, "DPoP", body.Get("token_type").Str)
 	introspected = testhelpers.IntrospectToken(t, body.Get("access_token").Str, adminTS)
 	assert.Equal(t, jkt, introspected.Get("cnf.jkt").Str)
+	assert.Equal(t, "DPoP", introspected.Get("token_type").Str)
 
 	// Unbound: a client that is not required and does not opt in redeems
 	// as before, and a dpop_jkt invented at token time creates no binding.
@@ -346,9 +350,11 @@ func TestAuthCodeDPoPBinding(t *testing.T) {
 	status, body = exchange("other-app", unboundCode, verifier, "",
 		url.Values{"dpop_jkt": {thiefJKT}})
 	require.Equal(t, http.StatusOK, status, body.Raw)
+	assert.Equal(t, "bearer", body.Get("token_type").Str)
 	introspected = testhelpers.IntrospectToken(t, body.Get("access_token").Str, adminTS)
 	require.True(t, introspected.Get("active").Bool(), introspected.Raw)
 	assert.False(t, introspected.Get("cnf").Exists(), introspected.Raw)
+	assert.Equal(t, "Bearer", introspected.Get("token_type").Str)
 
 	// Only a replay proven with the bound key triggers the existing
 	// code-reuse revocation.

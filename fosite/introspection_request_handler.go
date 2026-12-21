@@ -155,7 +155,11 @@ func (f *Fosite) NewIntrospectionRequest(ctx context.Context, r *http.Request, s
 	}
 	accessTokenType := ""
 
-	if tu == AccessToken {
+	if DPoPBoundJKT(ar) != "" {
+		// RFC 9449 section 6.2: a DPoP-bound token introspects with
+		// token_type "DPoP".
+		accessTokenType = DPoPAccessToken
+	} else if tu == AccessToken {
 		accessTokenType = BearerAccessToken
 	}
 

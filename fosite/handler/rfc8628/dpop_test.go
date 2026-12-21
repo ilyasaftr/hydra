@@ -383,7 +383,7 @@ func TestDPoPPolling(t *testing.T) {
 		resp := fosite.NewAccessResponse()
 		require.NoError(t, h.PopulateTokenEndpointResponse(context.Background(), areq, resp))
 		assert.NotEmpty(t, resp.GetAccessToken())
-		assert.Equal(t, "bearer", resp.GetTokenType())
+		assert.Equal(t, "DPoP", resp.GetTokenType())
 		assert.NotEmpty(t, resp.GetExtra("refresh_token"))
 
 		// The stored access and refresh sessions retain the binding.

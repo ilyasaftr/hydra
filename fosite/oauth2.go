@@ -37,6 +37,9 @@ const (
 	GrantTypeDeviceCode        GrantType = "urn:ietf:params:oauth:grant-type:device_code" //nolint:gosec // this is not a hardcoded credential
 
 	BearerAccessToken string = "bearer"
+	// DPoPAccessToken is the token_type of a DPoP-bound access token
+	// (RFC 9449 section 5). The casing is exact.
+	DPoPAccessToken string = "DPoP"
 )
 
 // OAuth2Provider is an interface that enables you to write OAuth2 handlers with only a few lines of code.
@@ -214,8 +217,8 @@ type IntrospectionResponder interface {
 	// or if the type can not be determined an empty string.
 	GetTokenUse() TokenUse
 
-	// GetAccessTokenType optionally returns the type of the access token that was introspected. This could be "bearer", "mac",
-	// or empty string if the type of the token is refresh token.
+	// GetAccessTokenType optionally returns the type of the access token that was introspected. This could be "bearer", "DPoP", "mac",
+	// or empty string if the type of the token is an unbound refresh token.
 	GetAccessTokenType() string
 }
 

@@ -173,7 +173,7 @@ func TestDeviceCodeDPoPBinding(t *testing.T) {
 
 	status, body = poll(code, tokenProof(deviceKey, code))
 	require.Equal(t, http.StatusOK, status, body.Raw)
-	assert.Equal(t, "bearer", body.Get("token_type").Str)
+	assert.Equal(t, "DPoP", body.Get("token_type").Str)
 	accessToken := body.Get("access_token").Str
 	refreshToken := body.Get("refresh_token").Str
 	require.NotEmpty(t, accessToken)
@@ -182,7 +182,7 @@ func TestDeviceCodeDPoPBinding(t *testing.T) {
 	introspected := testhelpers.IntrospectToken(t, accessToken, adminTS)
 	require.True(t, introspected.Get("active").Bool(), introspected.Raw)
 	assert.Equal(t, jkt, introspected.Get("cnf.jkt").Str)
-	assert.Equal(t, "Bearer", introspected.Get("token_type").Str)
+	assert.Equal(t, "DPoP", introspected.Get("token_type").Str)
 
 	// Replaying the used code without the key must not revoke the tokens.
 	status, body = poll(code, tokenProof(thiefKey, code))
@@ -198,7 +198,9 @@ func TestDeviceCodeDPoPBinding(t *testing.T) {
 		"client_id":     {"klawu-cli"},
 	}, "")
 	require.Equal(t, http.StatusOK, status, body.Raw)
+	assert.Equal(t, "DPoP", body.Get("token_type").Str)
 	refreshed := testhelpers.IntrospectToken(t, body.Get("access_token").Str, adminTS)
 	require.True(t, refreshed.Get("active").Bool(), refreshed.Raw)
 	assert.Equal(t, jkt, refreshed.Get("cnf.jkt").Str)
+	assert.Equal(t, "DPoP", refreshed.Get("token_type").Str)
 }

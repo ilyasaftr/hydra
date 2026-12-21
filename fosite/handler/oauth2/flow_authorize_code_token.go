@@ -234,9 +234,9 @@ func (c *AuthorizeExplicitGrantHandler) PopulateTokenEndpointResponse(ctx contex
 	}
 
 	responder.SetAccessToken(access)
-	// token_type stays "bearer" even for DPoP-bound codes; see the profile
-	// note in handler/dpop.
-	responder.SetTokenType("bearer")
+	// Bound tokens are labeled "DPoP" (RFC 9449 section 5); unbound
+	// tokens keep "bearer". See the profile note in handler/dpop.
+	responder.SetTokenType(fosite.AccessTokenType(requester))
 	atLifespan := fosite.GetEffectiveLifespan(requester.GetClient(), fosite.GrantTypeAuthorizationCode, fosite.AccessToken, c.Config.GetAccessTokenLifespan(ctx))
 	responder.SetExpiresIn(getExpiresIn(requester, fosite.AccessToken, atLifespan, time.Now().UTC()))
 	responder.SetScopes(requester.GetGrantedScopes())

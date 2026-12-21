@@ -41,11 +41,14 @@ func NewDefaultJWTSigner(r InternalRegistry, setID string) *DefaultJWTSigner {
 }
 
 func (j *DefaultJWTSigner) getKeys(ctx context.Context) (private *jose.JSONWebKey, err error) {
-	// Fresh signing sets are ML-DSA-44. An existing set keeps its
-	// newest private key (created_at DESC), so rotating a live
-	// RS256 set means creating an ML-DSA-44 key in it; the old key
+	// A fresh signing set still auto-generates RS256, matching the
+	// upstream key-creation default: relying parties that cannot
+	// verify ML-DSA yet keep working until an operator rotates the
+	// set by creating an ML-DSA-44 key in it (POST /admin/keys/{set}
+	// with alg ML-DSA-44, or hydra create jwk --alg ML-DSA-44). The
+	// newest private key signs (created_at DESC), and the old key
 	// stays in the JWKS for verification until it is deleted.
-	private, err = GetOrGenerateKeys(ctx, j.r, j.setID, string(jose.MLDSA44))
+	private, err = GetOrGenerateKeys(ctx, j.r, j.setID, string(jose.RS256))
 	if err == nil {
 		return private, nil
 	}

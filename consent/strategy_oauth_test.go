@@ -1258,8 +1258,9 @@ func TestStrategyDeviceLoginConsent(t *testing.T) {
 					assert.Equal(t, sid, *req.LoginSessionId)
 					assert.Equal(t, subject, *req.Subject)
 					assert.Empty(t, pointerx.Deref(req.Client.ClientSecret))
-					assert.Equal(t, "abc", req.Context["xyz"])
-					assert.Contains(t, req.Context, "klawu_device_initiation")
+					consentContext, _ := req.Context.(map[string]interface{})
+					assert.Equal(t, "abc", consentContext["xyz"])
+					assert.Contains(t, consentContext, "klawu_device_initiation")
 					return hydra.AcceptOAuth2ConsentRequest{
 						Remember:   new(true),
 						GrantScope: []string{"openid"},

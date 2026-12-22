@@ -45,13 +45,28 @@ import (
 //     replayed against another code.
 //   - Only ML-DSA-44 proofs with an embedded public AKP JWK are accepted
 //     (pure post-quantum; ES256 was dropped in the dev phase, and
-//     ML-DSA-65/87 proofs exceed the 8 KiB header cap), and no server
-//     nonces are issued. The optional exp/nbf claims and JWK use member
-//     that common DPoP libraries emit are tolerated and validated;
-//     everything else outside the allowlists is still rejected.
+//     ML-DSA-65/87 proofs exceed the 8 KiB header cap). The optional
+//     exp/nbf claims and JWK use member that common DPoP libraries
+//     emit are tolerated and validated; everything else outside the
+//     allowlists is still rejected.
+//   - Replay protection (oauth2.dpop.replay_protection) always
+//     consumes each proof jti once, namespaced by the proof key
+//     thumbprint, and proofs must be fresh (proof_max_age, 60s by
+//     default). In "nonce" mode the token endpoint additionally
+//     requires a server-issued nonce (RFC 9449 section 8): a proof
+//     without a fresh nonce is answered use_dpop_nonce with a
+//     DPoP-Nonce header, after the bound key is proven, so the
+//     challenge is not an oracle for code existence or state. The
+//     nonce is a stateless HMAC reusable for nonce_lifetime (2m by
+//     default), so parallel requests share it and only their jtis
+//     must differ. The device authorization endpoint never requires
+//     a nonce. A nonce claim presented in "jti" mode is tolerated
+//     and ignored, so rolling the mode back does not strand clients
+//     that still hold one.
 //   - Configuration is the oauth2.dpop.* block (enabled,
 //     allowed_algorithms, proof_max_age, proof_max_skew,
-//     replay_protection), mirroring upstream Ory's shape.
+//     replay_protection, nonce_lifetime), mirroring upstream Ory's
+//     shape.
 //     dpop_required_clients, dpop_jkt, and c_s256 are Klawu extensions
 //     with no upstream equivalent.
 //   - Bound tokens are labeled token_type "DPoP" in the token response
@@ -87,7 +102,7 @@ const (
 // a proof cannot be minted for a spoofed host.
 const (
 	DeviceAuthPath = "/oauth2/device/auth"
-	TokenPath      = "/oauth2/token"
+	TokenPath      = fosite.DPoPTokenEndpointPath
 )
 
 // ErrWrongKey marks a proof that is well-formed and validly signed, but
@@ -98,6 +113,14 @@ var ErrWrongKey = errors.New("dpop proof key does not match the bound key")
 
 // ErrReplay marks a proof whose jti was already consumed.
 var ErrReplay = errors.New("dpop proof jti already used")
+
+// ErrUseNonce marks an otherwise valid token-endpoint proof that
+// carries no fresh server-issued nonce in nonce replay-protection
+// mode. Callers map it to use_dpop_nonce; the response carries a
+// fresh DPoP-Nonce header and neither the grant nor the proof jti is
+// consumed. It is only returned after the bound key is proven, so it
+// never discloses code existence or state to a wrong key.
+var ErrUseNonce = errors.New("dpop proof must include a server-issued nonce")
 
 // ErrStorage marks a replay-store failure. Verification fails closed:
 // no state is disclosed and no token is issued.
@@ -116,9 +139,10 @@ func Policy(ctx context.Context, config any) fosite.DPoPConfig {
 }
 
 // validatePolicy fails closed on configuration this build cannot honor:
-// an algorithm other than ML-DSA-44, a replay mode other than jti, or
-// nonsensical proof windows. Silently ignoring such values would
-// advertise or accept something different from what was configured.
+// an algorithm other than ML-DSA-44, a replay mode other than jti or
+// nonce, or nonsensical proof and nonce windows. Silently ignoring
+// such values would advertise or accept something different from what
+// was configured.
 func validatePolicy(cfg fosite.DPoPConfig) error {
 	if !cfg.Enabled {
 		return ErrDisabled
@@ -131,11 +155,14 @@ func validatePolicy(cfg fosite.DPoPConfig) error {
 			return fmt.Errorf("dpop algorithm %q is not supported, only %s", alg, Algorithm)
 		}
 	}
-	if cfg.ReplayProtection != "jti" {
-		return fmt.Errorf("dpop replay_protection %q is not supported, only jti", cfg.ReplayProtection)
+	if cfg.ReplayProtection != "jti" && cfg.ReplayProtection != "nonce" {
+		return fmt.Errorf("dpop replay_protection %q is not supported, only jti or nonce", cfg.ReplayProtection)
 	}
 	if cfg.ProofMaxAge <= 0 || cfg.ProofMaxSkew < 0 {
 		return errors.New("dpop proof_max_age must be positive and proof_max_skew must not be negative")
+	}
+	if cfg.ReplayProtection == "nonce" && cfg.NonceLifetime <= 0 {
+		return errors.New("dpop nonce_lifetime must be positive in nonce replay-protection mode")
 	}
 	return nil
 }
@@ -252,6 +279,7 @@ func VerifyBoundCode(ctx context.Context, storage, config any, jkt, code string)
 		BoundJKT:        jkt,
 		Code:            code,
 		RequireCodeHash: true,
+		RequireNonce:    Policy(ctx, config).ReplayProtection == "nonce",
 	}, time.Now().UTC())
 	if err != nil {
 		return MapProofError(err)
@@ -263,17 +291,7 @@ func VerifyBoundCode(ctx context.Context, storage, config any, jkt, code string)
 // issuer URL. It returns "" if no usable issuer is configured, in which case
 // proof verification fails closed.
 func IssuerEndpoint(ctx context.Context, config any, path string) string {
-	p, ok := config.(fosite.AccessTokenIssuerProvider)
-	if !ok {
-		return ""
-	}
-	issuer := strings.TrimSuffix(p.GetAccessTokenIssuer(ctx), "/")
-	u, err := url.Parse(issuer)
-	if err != nil || u.Host == "" || (u.Scheme != "https" && u.Scheme != "http") ||
-		u.User != nil || u.RawQuery != "" || u.Fragment != "" {
-		return ""
-	}
-	return issuer + path
+	return fosite.DPoPEndpointURL(ctx, config, path)
 }
 
 // ValidJKT reports whether s is a well-formed RFC 7638 SHA-256 thumbprint:
@@ -300,6 +318,11 @@ type Expectation struct {
 	// at device authorization time, where no code exists yet and c_s256
 	// must be absent.
 	RequireCodeHash bool
+	// RequireNonce requires a fresh server-issued nonce in the proof
+	// nonce claim (RFC 9449 section 8). It is set for token-endpoint
+	// redemption in nonce replay-protection mode, and never at device
+	// authorization time.
+	RequireNonce bool
 }
 
 // VerifyProof checks the single DPoP header value against exp and, on
@@ -356,6 +379,20 @@ func VerifyProof(ctx context.Context, storage, config any, headers []string, exp
 	}
 	if subtle.ConstantTimeCompare([]byte(thumbprint), []byte(exp.BoundJKT)) != 1 {
 		return ErrWrongKey
+	}
+
+	// The nonce challenge comes after the bound key is proven, so a
+	// wrong key still gets the generic invalid_grant and learns
+	// nothing about the code. The jti is not consumed on a challenge:
+	// the client retries with the issued nonce and a fresh proof.
+	if exp.RequireNonce {
+		secrets, err := fosite.DPoPNonceSecrets(ctx, config)
+		if err != nil {
+			return fmt.Errorf("%w: dpop nonce secrets: %w", ErrStorage, err)
+		}
+		if !claims.hasNonce || !fosite.VerifyDPoPNonce(secrets, claims.nonce, exp.HTU, now, cfg.NonceLifetime, cfg.ProofMaxSkew) {
+			return ErrUseNonce
+		}
 	}
 
 	blacklist, ok := blacklistFromStorage(storage)
@@ -436,16 +473,18 @@ func proofKey(proof string, cfg fosite.DPoPConfig) (*mldsa.PublicKey, string, er
 }
 
 type proofClaims struct {
-	jti    string
-	htm    string
-	htu    string
-	iat    time.Time
-	exp    time.Time
-	hasExp bool
-	nbf    time.Time
-	hasNBF bool
-	cS256  string
-	hasCS  bool
+	jti      string
+	htm      string
+	htu      string
+	iat      time.Time
+	exp      time.Time
+	hasExp   bool
+	nbf      time.Time
+	hasNBF   bool
+	cS256    string
+	hasCS    bool
+	nonce    string
+	hasNonce bool
 }
 
 func parseProofClaims(payload []byte) (*proofClaims, error) {
@@ -454,12 +493,12 @@ func parseProofClaims(payload []byte) (*proofClaims, error) {
 		return nil, fmt.Errorf("parse dpop proof claims: %w", err)
 	}
 	for name := range raw {
-		if !slices.Contains([]string{"jti", "htm", "htu", "iat", "exp", "nbf", "c_s256"}, name) {
+		if !slices.Contains([]string{"jti", "htm", "htu", "iat", "exp", "nbf", "c_s256", "nonce"}, name) {
 			return nil, fmt.Errorf("dpop proof claim %q is not allowed", name)
 		}
 	}
 	c := &proofClaims{}
-	for name, dst := range map[string]*string{"jti": &c.jti, "htm": &c.htm, "htu": &c.htu, "c_s256": &c.cS256} {
+	for name, dst := range map[string]*string{"jti": &c.jti, "htm": &c.htm, "htu": &c.htu, "c_s256": &c.cS256, "nonce": &c.nonce} {
 		if v, ok := raw[name]; ok {
 			if err := json.Unmarshal(v, dst); err != nil {
 				return nil, fmt.Errorf("dpop proof claim %q must be a string", name)
@@ -467,6 +506,10 @@ func parseProofClaims(payload []byte) (*proofClaims, error) {
 		}
 	}
 	_, c.hasCS = raw["c_s256"]
+	_, c.hasNonce = raw["nonce"]
+	if c.hasNonce && (c.nonce == "" || len(c.nonce) > maxJTICharCount) {
+		return nil, errors.New("dpop proof nonce is empty or too long")
+	}
 	var iat int64
 	if err := json.Unmarshal(raw["iat"], &iat); err != nil {
 		return nil, errors.New("dpop proof iat must be an integer")
@@ -529,11 +572,15 @@ func (c *proofClaims) validate(exp Expectation, now time.Time, cfg fosite.DPoPCo
 // MapProofError converts a VerifyProof error into the client-visible error.
 // A wrong key is indistinguishable from an unknown code: same error, no
 // hint, no debug, so redemption is not an oracle for the bound key or the
-// code state. Malformed, missing, expired, replayed and mismatched proofs
-// are invalid_dpop_proof and retryable with a fresh proof; the grant
-// survives. Replay-store failures fail closed as a server error.
+// code state. A missing or stale server nonce is use_dpop_nonce, issued
+// only to the bound key. Malformed, missing, expired, replayed and
+// mismatched proofs are invalid_dpop_proof and retryable with a fresh
+// proof; the grant survives. Replay-store and nonce-secret failures fail
+// closed as a server error.
 func MapProofError(err error) error {
 	switch {
+	case errors.Is(err, ErrUseNonce):
+		return errorsx.WithStack(fosite.ErrUseDPoPNonce)
 	case errors.Is(err, ErrWrongKey):
 		// The cause is for server-side logs only; it is not rendered.
 		return errorsx.WithStack(fosite.ErrInvalidGrant.WithWrap(err))

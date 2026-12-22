@@ -152,7 +152,8 @@ func (p *DefaultProvider) GetIDTokenSigningConfig(ctx context.Context) fosite.ID
 // false, because dpop_required_clients binding is always-on here),
 // allowed_algorithms [ML-DSA-44] (the only algorithm this build
 // verifies), proof_max_age 60s, proof_max_skew 5s, replay_protection
-// jti. The 5s skew matches upstream; the CLI signs with its local
+// jti, nonce_lifetime 2m (only used in nonce mode). The 5s skew
+// matches upstream; the CLI signs with its local
 // clock, so a CLI machine more than 5s ahead of the server fails
 // proof verification until its clock is corrected (or this is raised
 // in configuration).
@@ -165,6 +166,7 @@ func (p *DefaultProvider) GetDPoPConfig(ctx context.Context) fosite.DPoPConfig {
 		ProofMaxAge:       provider.DurationF(KeyDPoPProofMaxAge, def.ProofMaxAge),
 		ProofMaxSkew:      provider.DurationF(KeyDPoPProofMaxSkew, def.ProofMaxSkew),
 		ReplayProtection:  provider.StringF(KeyDPoPReplayProtection, def.ReplayProtection),
+		NonceLifetime:     provider.DurationF(KeyDPoPNonceLifetime, def.NonceLifetime),
 	}
 	if len(cfg.AllowedAlgorithms) == 0 {
 		cfg.AllowedAlgorithms = def.AllowedAlgorithms

@@ -97,8 +97,8 @@ func TestCORSOptions(t *testing.T) {
 	assert.EqualValues(t, cors.Options{
 		AllowedOrigins:   []string{},
 		AllowedMethods:   []string{"POST", "GET", "PUT", "PATCH", "DELETE", "CONNECT", "HEAD", "OPTIONS", "TRACE"},
-		AllowedHeaders:   []string{"Accept", "Content-Type", "Content-Length", "Accept-Language", "Content-Language", "Authorization"},
-		ExposedHeaders:   []string{"Cache-Control", "Expires", "Last-Modified", "Pragma", "Content-Length", "Content-Language", "Content-Type"},
+		AllowedHeaders:   []string{"Accept", "Content-Type", "Content-Length", "Accept-Language", "Content-Language", "Authorization", "DPoP"},
+		ExposedHeaders:   []string{"Cache-Control", "Expires", "Last-Modified", "Pragma", "Content-Length", "Content-Language", "Content-Type", "DPoP-Nonce"},
 		AllowCredentials: true,
 	}, conf)
 }
@@ -620,7 +620,8 @@ func TestDPoPRequiredClients(t *testing.T) {
 func TestDPoPConfig(t *testing.T) {
 	ctx := t.Context()
 
-	// Defaults: enabled, ML-DSA-44 only, 60s max age, 5s skew, jti.
+	// Defaults: enabled, ML-DSA-44 only, 60s max age, 5s skew, jti,
+	// 2m nonce lifetime.
 	p := newProvider(t)
 	cfg := p.GetDPoPConfig(ctx)
 	assert.True(t, cfg.Enabled)
@@ -628,16 +629,20 @@ func TestDPoPConfig(t *testing.T) {
 	assert.Equal(t, 60*time.Second, cfg.ProofMaxAge)
 	assert.Equal(t, 5*time.Second, cfg.ProofMaxSkew)
 	assert.Equal(t, "jti", cfg.ReplayProtection)
+	assert.Equal(t, 2*time.Minute, cfg.NonceLifetime)
 
 	p = newProvider(t, configx.WithValues(map[string]any{
 		KeyDPoPEnabled:           false,
 		KeyDPoPAllowedAlgorithms: []string{"ML-DSA-44"},
 		KeyDPoPProofMaxAge:       "30s",
 		KeyDPoPProofMaxSkew:      "10s",
-		KeyDPoPReplayProtection:  "jti",
+		KeyDPoPReplayProtection:  "nonce",
+		KeyDPoPNonceLifetime:     "90s",
 	}))
 	cfg = p.GetDPoPConfig(ctx)
 	assert.False(t, cfg.Enabled)
 	assert.Equal(t, 30*time.Second, cfg.ProofMaxAge)
 	assert.Equal(t, 10*time.Second, cfg.ProofMaxSkew)
+	assert.Equal(t, "nonce", cfg.ReplayProtection)
+	assert.Equal(t, 90*time.Second, cfg.NonceLifetime)
 }

@@ -999,7 +999,19 @@
                 "nonce"
               ],
               "default": "jti",
-              "description": "DPoP replay protection mode. Only jti (each proof jti is consumed once) is implemented; nonce is accepted by the schema for upstream shape parity but fails proof verification closed until server-issued nonces exist."
+              "description": "DPoP replay protection mode. Both modes consume each proof jti once, namespaced by the proof key thumbprint, and proofs must be fresh (proof_max_age, 60s by default). jti requires nothing else. nonce additionally requires a server-issued nonce (RFC 9449 section 8) in token-endpoint proofs: a proof without a fresh nonce is answered with use_dpop_nonce and a DPoP-Nonce header, and the client retries with that value in the proof nonce claim. The nonce is a stateless HMAC over its issue time and the token endpoint URL, keyed from the system secret, and is reusable until nonce_lifetime expires, so parallel requests share one nonce and only their proof jtis must differ. The device authorization endpoint does not require a nonce."
+            },
+            "nonce_lifetime": {
+              "allOf": [
+                {
+                  "$ref": "#/definitions/duration"
+                }
+              ],
+              "default": "2m",
+              "description": "How long a server-issued DPoP nonce stays valid in nonce replay-protection mode. The nonce is reusable for this whole window; each proof still needs its own fresh jti and iat.",
+              "examples": [
+                "2m"
+              ]
             }
           }
         },

@@ -50,6 +50,7 @@ var defaultCORSOptions = cors.Options{
 		"Accept-Language",
 		"Content-Language",
 		"Authorization",
+		"DPoP",
 	},
 	ExposedHeaders: []string{
 		"Cache-Control",
@@ -59,6 +60,7 @@ var defaultCORSOptions = cors.Options{
 		"Content-Length",
 		"Content-Language",
 		"Content-Type",
+		"DPoP-Nonce",
 	},
 	AllowCredentials: true,
 }

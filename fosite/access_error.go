@@ -12,6 +12,9 @@ import (
 
 // Convert an error to an http response as per RFC6749
 func (f *Fosite) WriteAccessError(ctx context.Context, rw http.ResponseWriter, req Requester, err error) {
+	if _, isTokenRequest := req.(AccessRequester); isTokenRequest {
+		f.setDPoPNonceHeader(ctx, rw)
+	}
 	f.writeJsonError(ctx, rw, req, err)
 }
 

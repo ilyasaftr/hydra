@@ -107,6 +107,7 @@ const (
 	KeyDPoPProofMaxAge                           = "oauth2.dpop.proof_max_age"
 	KeyDPoPProofMaxSkew                          = "oauth2.dpop.proof_max_skew"
 	KeyDPoPReplayProtection                      = "oauth2.dpop.replay_protection"
+	KeyDPoPNonceLifetime                         = "oauth2.dpop.nonce_lifetime"
 	KeyIDTokenSigningAllowedAlgorithms           = "oauth2.id_token_signing.allowed_algorithms"
 	KeyIDTokenSigningDefaultAlgorithm            = "oauth2.id_token_signing.default_algorithm"
 	KeyDeviceAuthUserCodeEntropyPreset           = "oauth2.device_authorization.user_code.entropy_preset"

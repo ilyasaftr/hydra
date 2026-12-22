@@ -57,6 +57,15 @@ func NewValidator(r validatorRegistry) *Validator {
 }
 
 func (v *Validator) Validate(ctx context.Context, c *Client) error {
+	// Retired legacy CLI scopes must never be registered on any
+	// client: the canonical scope set is the exact bundle list and
+	// authorize would otherwise proceed with a dead grant.
+	for _, scope := range c.GetScopes() {
+		if strings.HasPrefix(scope, "com.klawu.cli.") {
+			return errors.WithStack(ErrInvalidClientMetadata.WithHintf("Scope %q is retired and cannot be registered.", scope))
+		}
+	}
+
 	if c.TokenEndpointAuthMethod == "" {
 		c.TokenEndpointAuthMethod = "client_secret_basic"
 	} else if c.TokenEndpointAuthMethod == "private_key_jwt" {

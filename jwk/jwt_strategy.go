@@ -114,16 +114,24 @@ func (j *DefaultJWTSigner) getPrivateKey(ctx context.Context) (any, error) {
 }
 
 // getKeyForAlgorithm returns the newest private key in the set
-// whose algorithm is alg. A completely empty set auto-generates
-// only when alg is RS256 (the fresh-install default); any other
-// algorithm must be provisioned by the operator first, so a
-// misconfigured allowlist cannot silently mint post-quantum keys.
+// whose algorithm is alg. RS256 auto-generates when the set has no
+// RS256 key yet, whether the set is empty or holds only other
+// algorithms: RS256 is the fresh-install and OpenID Connect
+// registration default, and the unpinned path above already
+// auto-generates it, so a set seeded with (say) an ES256 key must
+// not make every unadvertised client fail with a 500. The gate
+// resolves and allowlists the algorithm before pinning it, so this
+// never resurrects RS256 where the operator removed it from
+// oauth2.id_token_signing.allowed_algorithms or set a different
+// default_algorithm. Any other algorithm must be provisioned by
+// the operator first, so a misconfigured allowlist cannot silently
+// mint post-quantum keys.
 func (j *DefaultJWTSigner) getKeyForAlgorithm(ctx context.Context, alg string) (*jose.JSONWebKey, error) {
+	if alg == string(jose.RS256) {
+		return GetOrGenerateKeyForAlgorithm(ctx, j.r, j.setID, alg)
+	}
 	keys, err := j.r.KeyManager().GetKeySet(ctx, j.setID)
 	if err != nil {
-		if alg == string(jose.RS256) {
-			return GetOrGenerateKeys(ctx, j.r, j.setID, alg)
-		}
 		return nil, errors.WithStack(fosite.ErrServerError.WithHintf("No signing key for algorithm %q exists in set %q; create one before issuing tokens with that algorithm.", alg, j.setID))
 	}
 	// GetKeySet returns keys newest first (created_at DESC), so

@@ -14,7 +14,9 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -26,9 +28,14 @@ import (
 	"github.com/ory/hydra/v2/fosite/handler/dpop"
 )
 
-type memoryBlacklist struct{ seen map[string]bool }
+type memoryBlacklist struct {
+	mu   sync.Mutex
+	seen map[string]bool
+}
 
 func (m *memoryBlacklist) SetClientAssertionJWT(_ context.Context, jti string, _ time.Time) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
 	if m.seen[jti] {
 		return fosite.ErrJTIKnown
 	}
@@ -136,10 +143,18 @@ func TestVerifyProofRejects(t *testing.T) {
 		err := dpop.VerifyProof(ctx, freshStore(), cfg, []string{proof}, exp, now)
 		assert.ErrorIs(t, err, dpop.ErrDisabled)
 	})
-	t.Run("nonce replay mode fails closed", func(t *testing.T) {
+	t.Run("unknown replay mode fails closed", func(t *testing.T) {
 		proof := signProof(t, key, proofClaims(now, "code-1"))
-		cfg := &fosite.Config{DPoP: fosite.DPoPConfig{ReplayProtection: "nonce"}}
+		cfg := &fosite.Config{DPoP: fosite.DPoPConfig{ReplayProtection: "bogus"}}
 		assert.Error(t, dpop.VerifyProof(ctx, freshStore(), cfg, []string{proof}, exp, now))
+	})
+	t.Run("nonce claim tolerated in jti mode", func(t *testing.T) {
+		// Rolling replay_protection back from nonce to jti must not
+		// strand a client that still echoes a stored nonce.
+		claims := proofClaims(now, "code-1")
+		claims["nonce"] = "v1.123.whatever"
+		proof := signProof(t, key, claims)
+		require.NoError(t, dpop.VerifyProof(ctx, freshStore(), &fosite.Config{}, []string{proof}, exp, now))
 	})
 	t.Run("ES256 in allowlist fails closed", func(t *testing.T) {
 		proof := signProof(t, key, proofClaims(now, "code-1"))
@@ -172,4 +187,99 @@ func TestVerifyProofRejects(t *testing.T) {
 		err := dpop.VerifyProof(ctx, struct{}{}, &fosite.Config{}, []string{proof}, exp, now)
 		assert.True(t, errors.Is(err, dpop.ErrStorage))
 	})
+}
+
+func TestVerifyProofNonceMode(t *testing.T) {
+	ctx := context.Background()
+	now := time.Now().UTC()
+	secret := []byte("0123456789abcdef0123456789abcdef")
+	htu := "https://issuer.example/oauth2/token"
+	key, err := mldsa.GenerateKey(mldsa.MLDSA44())
+	require.NoError(t, err)
+	other, err := mldsa.GenerateKey(mldsa.MLDSA44())
+	require.NoError(t, err)
+	exp := dpop.Expectation{
+		HTU:             htu,
+		BoundJKT:        thumbprint(t, key.PublicKey()),
+		Code:            "code-1",
+		RequireCodeHash: true,
+		RequireNonce:    true,
+	}
+	cfg := &fosite.Config{
+		GlobalSecret: secret,
+		DPoP:         fosite.DPoPConfig{ReplayProtection: "nonce"},
+	}
+	nonce := fosite.MintDPoPNonce(secret, htu, now)
+	proofWith := func(priv *mldsa.PrivateKey, jti, nonceClaim string) string {
+		claims := proofClaims(now, "code-1")
+		claims["jti"] = jti
+		if nonceClaim != "" {
+			claims["nonce"] = nonceClaim
+		}
+		return signProof(t, priv, claims)
+	}
+
+	store := &memoryBlacklist{seen: map[string]bool{}}
+
+	// No nonce: challenge, and the jti is not consumed, so the retry
+	// with the issued nonce may reuse it.
+	err = dpop.VerifyProof(ctx, store, cfg, []string{proofWith(key, "jti-1", "")}, exp, now)
+	assert.ErrorIs(t, err, dpop.ErrUseNonce)
+	assert.ErrorIs(t, dpop.MapProofError(err), fosite.ErrUseDPoPNonce)
+	require.NoError(t, dpop.VerifyProof(ctx, store, cfg, []string{proofWith(key, "jti-1", nonce)}, exp, now))
+
+	// The nonce is reusable: a second proof with a fresh jti and the
+	// same nonce passes, but replaying the first proof does not.
+	require.NoError(t, dpop.VerifyProof(ctx, store, cfg, []string{proofWith(key, "jti-2", nonce)}, exp, now))
+	err = dpop.VerifyProof(ctx, store, cfg, []string{proofWith(key, "jti-1", nonce)}, exp, now)
+	assert.ErrorIs(t, err, dpop.ErrReplay)
+
+	// Parallel requests share one nonce; only jtis differ.
+	parallelProofs := make([]string, 8)
+	for i := range parallelProofs {
+		parallelProofs[i] = proofWith(key, fmt.Sprintf("parallel-%d", i), nonce)
+	}
+	var wg sync.WaitGroup
+	errs := make([]error, len(parallelProofs))
+	for i := range errs {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			errs[i] = dpop.VerifyProof(ctx, store, cfg, []string{parallelProofs[i]}, exp, now)
+		}()
+	}
+	wg.Wait()
+	for _, err := range errs {
+		require.NoError(t, err)
+	}
+
+	// jti consumption is thumbprint-namespaced: another key may use
+	// the same jti string without colliding.
+	otherExp := exp
+	otherExp.BoundJKT = thumbprint(t, other.PublicKey())
+	require.NoError(t, dpop.VerifyProof(ctx, store, cfg, []string{proofWith(other, "jti-1", nonce)}, otherExp, now))
+
+	// A wrong key without a nonce gets no challenge: the generic
+	// wrong-key error, so redemption is not a code oracle.
+	err = dpop.VerifyProof(ctx, store, cfg, []string{proofWith(other, "jti-3", "")}, exp, now)
+	assert.ErrorIs(t, err, dpop.ErrWrongKey)
+
+	// Stale, foreign-endpoint, and tampered nonces all challenge.
+	stale := fosite.MintDPoPNonce(secret, htu, now.Add(-121*time.Second))
+	err = dpop.VerifyProof(ctx, store, cfg, []string{proofWith(key, "jti-4", stale)}, exp, now)
+	assert.ErrorIs(t, err, dpop.ErrUseNonce)
+	foreign := fosite.MintDPoPNonce(secret, "https://issuer.example/oauth2/device/auth", now)
+	err = dpop.VerifyProof(ctx, store, cfg, []string{proofWith(key, "jti-5", foreign)}, exp, now)
+	assert.ErrorIs(t, err, dpop.ErrUseNonce)
+	err = dpop.VerifyProof(ctx, store, cfg, []string{proofWith(key, "jti-6", nonce+"x")}, exp, now)
+	assert.ErrorIs(t, err, dpop.ErrUseNonce)
+
+	// A nonce near the end of its 2m window still passes.
+	aging := fosite.MintDPoPNonce(secret, htu, now.Add(-119*time.Second))
+	require.NoError(t, dpop.VerifyProof(ctx, store, cfg, []string{proofWith(key, "jti-7", aging)}, exp, now))
+
+	// Nonce mode without a system secret fails closed.
+	noSecret := &fosite.Config{DPoP: fosite.DPoPConfig{ReplayProtection: "nonce"}}
+	err = dpop.VerifyProof(ctx, store, noSecret, []string{proofWith(key, "jti-8", nonce)}, exp, now)
+	assert.ErrorIs(t, err, dpop.ErrStorage)
 }

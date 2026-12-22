@@ -632,6 +632,9 @@ func (c *Config) GetDPoPConfig(_ context.Context) DPoPConfig {
 	if cfg.ReplayProtection == "" {
 		cfg.ReplayProtection = def.ReplayProtection
 	}
+	if cfg.NonceLifetime == 0 {
+		cfg.NonceLifetime = def.NonceLifetime
+	}
 	return cfg
 }
 

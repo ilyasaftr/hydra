@@ -21,6 +21,7 @@ import (
 	"github.com/ory/hydra/v2/jwk"
 	"github.com/ory/hydra/v2/persistence/sql"
 	"github.com/ory/hydra/v2/spec"
+	"github.com/ory/hydra/v2/x"
 	"github.com/ory/pop/v6"
 	"github.com/ory/x/configx"
 	"github.com/ory/x/contextx"
@@ -168,4 +169,14 @@ func ConnectDatabases(t *testing.T, migrate bool, opts ...driver.OptionsModifier
 
 func MustEnsureRegistryKeys(t testing.TB, r *driver.RegistrySQL, key string) {
 	jwk.EnsureAsymmetricKeypairExists(t, r, string(jose.ES256), key)
+	if key == x.OpenIDConnectKeyName {
+		// Clients that advertise no id_token_signed_response_alg get
+		// the RS256 default from the ID-token signing gate, so the
+		// OpenID set needs an RS256 key as well. Seeding it here
+		// keeps RSA generation out of the token flow, where tests
+		// assert tight iat windows. Under HSM the seeded key already
+		// is RS256 and this is a no-op lookup.
+		_, err := jwk.GetOrGenerateKeyForAlgorithm(t.Context(), r, key, string(jose.RS256))
+		require.NoError(t, err)
+	}
 }

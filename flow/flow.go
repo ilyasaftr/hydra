@@ -308,15 +308,14 @@ const DeviceInitiationContextKey = "klawu_device_initiation"
 func (f *Flow) mergeDeviceInitiationContext(initiation *DeviceInitiationContext) error {
 	contextMap := map[string]json.RawMessage{}
 	if len(f.Context) > 0 {
-		if err := json.Unmarshal(f.Context, &contextMap); err != nil {
-			// A malformed existing context must not block the device
-			// flow; start fresh rather than failing sign-in.
+		if err := json.Unmarshal(f.Context, &contextMap); err != nil || contextMap == nil {
+			// A malformed or JSON-null existing context must not
+			// block the device flow; start fresh rather than
+			// failing sign-in. Unmarshalling "null" into a map
+			// leaves it nil without an error, and assigning into
+			// a nil map panics.
 			contextMap = map[string]json.RawMessage{}
 		}
-	}
-	if contextMap == nil {
-		// A stored context of JSON null unmarshals into a nil map.
-		contextMap = map[string]json.RawMessage{}
 	}
 	encoded, err := json.Marshal(initiation)
 	if err != nil {

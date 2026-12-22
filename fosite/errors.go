@@ -234,6 +234,17 @@ var (
 		ErrorField:       errInvalidDPoPProofName,
 		CodeField:        http.StatusBadRequest,
 	}
+	// ErrUseDPoPNonce is returned at the token endpoint when DPoP
+	// replay protection is in nonce mode and the proof carries no
+	// fresh server-issued nonce (RFC 9449 section 8). The response
+	// carries a DPoP-Nonce header; the client retries with that value
+	// in the proof nonce claim. The grant and the proof jti are not
+	// consumed, so the retry may reuse the same code.
+	ErrUseDPoPNonce = &RFC6749Error{
+		DescriptionField: "The DPoP proof must include a server-issued nonce.",
+		ErrorField:       errUseDPoPNonceName,
+		CodeField:        http.StatusBadRequest,
+	}
 )
 
 const (
@@ -275,6 +286,7 @@ const (
 	errSlowDown                     = "slow_down"
 	errDeviceExpiredToken           = "expired_token"
 	errInvalidDPoPProofName         = "invalid_dpop_proof"
+	errUseDPoPNonceName             = "use_dpop_nonce"
 )
 
 type (

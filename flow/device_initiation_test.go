@@ -56,3 +56,24 @@ func TestHandleDeviceUserAuthRequestWithoutInitiationKeepsContext(t *testing.T) 
 	require.NoError(t, err)
 	assert.Empty(t, f.Context)
 }
+
+func TestHandleDeviceUserAuthRequestWithNullContext(t *testing.T) {
+	// A persisted flow whose context column holds JSON null must not
+	// panic when the initiation context is merged into it.
+	f := &flow.Flow{
+		State:   flow.DeviceFlowStateUnused,
+		Context: []byte(`null`),
+	}
+	err := f.HandleDeviceUserAuthRequest(&flow.HandledDeviceUserAuthRequest{
+		Client:              &client.Client{ID: "klawu-cli"},
+		DeviceCodeRequestID: "req-1",
+		Initiation: &flow.DeviceInitiationContext{
+			DPoPJKT: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQ",
+		},
+	})
+	require.NoError(t, err)
+
+	var contextMap map[string]json.RawMessage
+	require.NoError(t, json.Unmarshal(f.Context, &contextMap))
+	assert.Contains(t, contextMap, flow.DeviceInitiationContextKey)
+}

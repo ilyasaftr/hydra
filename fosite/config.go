@@ -125,10 +125,18 @@ type DPoPConfig struct {
 	AllowedAlgorithms []string
 	ProofMaxAge       time.Duration
 	ProofMaxSkew      time.Duration
-	// ReplayProtection is "jti" (the only implemented mode). "nonce"
-	// is rejected at verification time, failing closed, until server
-	// nonces are implemented.
+	// ReplayProtection is "jti" or "nonce". Both modes consume each
+	// proof jti once, namespaced by the proof key thumbprint. "nonce"
+	// additionally requires a server-issued nonce (RFC 9449 section 8)
+	// in token-endpoint proofs: the server answers a proof without a
+	// fresh nonce with use_dpop_nonce and a DPoP-Nonce header, and the
+	// client retries with that nonce in the proof nonce claim. A nonce
+	// is reusable for NonceLifetime, so parallel requests from one
+	// client share it and only their jtis must differ.
 	ReplayProtection string
+	// NonceLifetime is how long a server-issued DPoP nonce stays
+	// valid in "nonce" replay-protection mode.
+	NonceLifetime time.Duration
 }
 
 // DefaultDPoPConfig returns the effective configuration when no
@@ -141,6 +149,7 @@ func DefaultDPoPConfig() DPoPConfig {
 		ProofMaxAge:       60 * time.Second,
 		ProofMaxSkew:      5 * time.Second,
 		ReplayProtection:  "jti",
+		NonceLifetime:     2 * time.Minute,
 	}
 }
 

@@ -23,6 +23,7 @@
     "grant-22_2"
   ],
   "ID": "client-22",
+  "IDTokenSignedResponseAlg": "",
   "JSONWebKeys": {
     "JSONWebKeySet": null
   },

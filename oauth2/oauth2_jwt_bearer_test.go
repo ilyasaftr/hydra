@@ -196,7 +196,14 @@ func TestJWTBearer(t *testing.T) {
 	})
 
 	t.Run("case=unable to exchange token with an unknown kid", func(t *testing.T) {
-		token, _, err := signer.Generate(ctx, jwt.MapClaims{
+		// Sign with the raw RSA key: DefaultSigner.Generate stamps
+		// the signing key's kid over a preset header kid, which
+		// would turn this into a known-kid token.
+		rawSigner := jwk.NewDefaultJWTSigner(reg, set)
+		rawSigner.GetPrivateKey = func(ctx context.Context) (interface{}, error) {
+			return keys.Keys[0].Key, nil
+		}
+		token, _, err := rawSigner.Generate(ctx, jwt.MapClaims{
 			"jti": uuid.Must(uuid.NewV4()).String(),
 			"iss": trustGrant.Issuer,
 			"sub": trustGrant.Subject,

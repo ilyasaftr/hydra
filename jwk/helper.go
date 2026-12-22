@@ -38,6 +38,68 @@ func EnsureAsymmetricKeypairExists(t testing.TB, r InternalRegistry, alg, set st
 	require.NoError(t, err)
 }
 
+// GetOrGenerateKeyForAlgorithm returns the newest private key in set
+// whose algorithm is alg, generating and persisting one first if the
+// set has none. Unlike GetOrGenerateKeys it never returns a key of a
+// different algorithm. Concurrent callers for the same network, set,
+// and algorithm share one generation.
+func GetOrGenerateKeyForAlgorithm(ctx context.Context, r InternalRegistry, set, alg string) (*jose.JSONWebKey, error) {
+	find := func(keys *jose.JSONWebKeySet) *jose.JSONWebKey {
+		for i := range keys.Keys {
+			if !keys.Keys[i].IsPublic() && keys.Keys[i].Algorithm == alg {
+				return &keys.Keys[i]
+			}
+		}
+		return nil
+	}
+	readOrGenerate := func(ctx context.Context) (*jose.JSONWebKey, error) {
+		keys, err := r.KeyManager().GetKeySet(ctx, set)
+		if err == nil {
+			if key := find(keys); key != nil {
+				return key, nil
+			}
+		} else if !errors.Is(err, x.ErrNotFound) {
+			return nil, err
+		}
+		generated, err := r.KeyManager().GenerateAndPersistKeySet(ctx, set, "", alg, "sig")
+		if err != nil {
+			return nil, err
+		}
+		if key := find(generated); key != nil {
+			return key, nil
+		}
+		return nil, errors.Errorf("generated key set %q contains no private %s key", set, alg)
+	}
+
+	if popx.InTransaction(ctx) {
+		// Same reasoning as getOrGenerateKeySet: generate on the
+		// caller's transaction instead of deadlocking on a flight.
+		return readOrGenerate(ctx)
+	}
+	key := r.Networker().NetworkID(ctx).String() + "\x00" + set + "\x00alg\x00" + alg
+	ctx, cancel := context.WithTimeout(ctx, 2*generateTimeout)
+	defer cancel()
+	ch := generateFlight.DoChan(key, func() (_ any, err error) {
+		defer func() {
+			if e := recover(); e != nil {
+				err = errors.Errorf("panic during JSON Web Key generation for set %q: %v", set, e)
+			}
+		}()
+		fctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), generateTimeout)
+		defer cancel()
+		return readOrGenerate(fctx)
+	})
+	select {
+	case <-ctx.Done():
+		return nil, errors.WithStack(ctx.Err())
+	case result := <-ch:
+		if result.Err != nil {
+			return nil, result.Err
+		}
+		return result.Val.(*jose.JSONWebKey), nil
+	}
+}
+
 func GetOrGenerateKeys(ctx context.Context, r InternalRegistry, set, alg string) (private *jose.JSONWebKey, err error) {
 	keys, err := r.KeyManager().GetKeySet(ctx, set)
 	if err == nil {

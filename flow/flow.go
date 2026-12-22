@@ -331,6 +331,43 @@ func (f *Flow) mergeDeviceInitiationContext(initiation *DeviceInitiationContext)
 	return nil
 }
 
+// mergeFlowContext merges two JSON-object flow contexts. Either side
+// may be empty or JSON null. Incoming keys win on conflict.
+func mergeFlowContext(existing, incoming sqlxx.JSONRawMessage) (sqlxx.JSONRawMessage, error) {
+	decode := func(raw sqlxx.JSONRawMessage) (map[string]json.RawMessage, error) {
+		out := map[string]json.RawMessage{}
+		if len(raw) == 0 {
+			return out, nil
+		}
+		if err := json.Unmarshal(raw, &out); err != nil {
+			return nil, err
+		}
+		if out == nil {
+			out = map[string]json.RawMessage{}
+		}
+		return out, nil
+	}
+	merged, err := decode(existing)
+	if err != nil {
+		return nil, err
+	}
+	incomingMap, err := decode(incoming)
+	if err != nil {
+		return nil, err
+	}
+	for k, v := range incomingMap {
+		merged[k] = v
+	}
+	if len(merged) == 0 {
+		return existing, nil
+	}
+	encoded, err := json.Marshal(merged)
+	if err != nil {
+		return nil, err
+	}
+	return encoded, nil
+}
+
 // InvalidateDeviceRequest shifts the flow state to DeviceFlowStateUsed. This
 // transition is executed upon device completion.
 func (f *Flow) InvalidateDeviceRequest() error {
@@ -356,7 +393,13 @@ func (f *Flow) HandleLoginRequest(h *HandledLoginRequest) error {
 
 	f.State = FlowStateLoginUnused
 
-	if f.Context != nil {
+	// Merge rather than replace: context recorded by earlier steps
+	// (for example the device initiation context stamped at user-code
+	// accept) must survive login handling so the consent screen can
+	// show it. Keys set by the login provider win on conflict.
+	if merged, err := mergeFlowContext(f.Context, h.Context); err == nil {
+		f.Context = merged
+	} else if h.Context != nil {
 		f.Context = h.Context
 	}
 

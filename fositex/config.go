@@ -155,8 +155,12 @@ func (c *Config) GetOmitRedirectScopeParam(context.Context) bool {
 
 func (c *Config) GetSanitationWhiteList(context.Context) []string {
 	// dpop_jkt must persist with the authorization code session so the
-	// token exchange can require a DPoP proof from the bound key.
-	return []string{"code", "redirect_uri", fosite.DPoPJKTFormParameter}
+	// token exchange can require a DPoP proof from the bound key. The
+	// server-stamped device initiation IP must persist with the user
+	// code session so the consent screen can show where the device
+	// sign-in started; it is overwritten server-side at the device
+	// authorization endpoint, never trusted from the client.
+	return []string{"code", "redirect_uri", fosite.DPoPJKTFormParameter, fosite.DeviceInitiationIPFormParameter}
 }
 
 func (c *Config) GetEnablePKCEPlainChallengeMethod(context.Context) bool {

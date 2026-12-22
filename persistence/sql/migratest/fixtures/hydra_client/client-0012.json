@@ -19,6 +19,7 @@
     "grant-0012_1"
   ],
   "ID": "client-0012",
+  "IDTokenSignedResponseAlg": "",
   "JSONWebKeys": {
     "JSONWebKeySet": null
   },

@@ -317,10 +317,6 @@ func (f *Flow) mergeDeviceInitiationContext(initiation *DeviceInitiationContext)
 			contextMap = map[string]json.RawMessage{}
 		}
 	}
-	if contextMap == nil {
-		// A stored context of JSON null unmarshals into a nil map.
-		contextMap = map[string]json.RawMessage{}
-	}
 	encoded, err := json.Marshal(initiation)
 	if err != nil {
 		return err

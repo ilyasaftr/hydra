@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"html/template"
+	"net"
 	"net/http"
 	"net/url"
 	"reflect"
@@ -878,6 +879,27 @@ func (h *Handler) performOAuth2DeviceVerificationFlow(w http.ResponseWriter, r *
 	http.Redirect(w, r, redirectURL, http.StatusFound)
 }
 
+// deviceInitiationIP returns the IP a device authorization request was
+// initiated from. x-real-ip is overwritten by the edge proxy (Envoy) and
+// is authoritative; x-forwarded-for's first entry and the TCP peer are
+// fallbacks for direct deployments. Returns "" when nothing parses.
+func deviceInitiationIP(r *http.Request) string {
+	for _, candidate := range []string{
+		r.Header.Get("x-real-ip"),
+		strings.Split(r.Header.Get("x-forwarded-for"), ",")[0],
+	} {
+		if ip := net.ParseIP(strings.TrimSpace(candidate)); ip != nil {
+			return ip.String()
+		}
+	}
+	if host, _, err := net.SplitHostPort(r.RemoteAddr); err == nil {
+		if ip := net.ParseIP(host); ip != nil {
+			return ip.String()
+		}
+	}
+	return ""
+}
+
 // OAuth2 Device Flow
 //
 // # Ory's OAuth 2.0 Device Authorization API
@@ -950,6 +972,16 @@ func (h *Handler) oAuth2DeviceFlow(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		h.r.OAuth2Provider().WriteAccessError(ctx, w, request, err)
 		return
+	}
+
+	// Stamp the initiation IP server-side for the consent screen's
+	// anti-phishing context. Any client-supplied value is overwritten
+	// (or deleted when no trustworthy IP is available) so a phisher
+	// cannot fake where the request started.
+	if ip := deviceInitiationIP(r); ip != "" {
+		request.GetRequestForm().Set(fosite.DeviceInitiationIPFormParameter, ip)
+	} else {
+		request.GetRequestForm().Del(fosite.DeviceInitiationIPFormParameter)
 	}
 
 	session := &Session{

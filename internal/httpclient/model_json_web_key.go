@@ -38,6 +38,8 @@ type JsonWebKey struct {
 	P   *string `json:"p,omitempty"`
 	Q   *string `json:"q,omitempty"`
 	Qi  *string `json:"qi,omitempty"`
+	// The name of the JSON Web Key Set this key belongs to. Only present in responses from the admin API.
+	Set *string `json:"set,omitempty"`
 	// Use (\"public key use\") identifies the intended use of the public key. The \"use\" parameter is employed to indicate whether a public key is used for encrypting data or verifying the signature on data. Values are commonly \"sig\" (signature) or \"enc\" (encryption).
 	Use string  `json:"use"`
 	X   *string `json:"x,omitempty"`
@@ -461,6 +463,38 @@ func (o *JsonWebKey) SetQi(v string) {
 	o.Qi = &v
 }
 
+// GetSet returns the Set field value if set, zero value otherwise.
+func (o *JsonWebKey) GetSet() string {
+	if o == nil || IsNil(o.Set) {
+		var ret string
+		return ret
+	}
+	return *o.Set
+}
+
+// GetSetOk returns a tuple with the Set field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *JsonWebKey) GetSetOk() (*string, bool) {
+	if o == nil || IsNil(o.Set) {
+		return nil, false
+	}
+	return o.Set, true
+}
+
+// HasSet returns a boolean if a field has been set.
+func (o *JsonWebKey) HasSet() bool {
+	if o != nil && !IsNil(o.Set) {
+		return true
+	}
+
+	return false
+}
+
+// SetSet gets a reference to the given string and assigns it to the Set field.
+func (o *JsonWebKey) SetSet(v string) {
+	o.Set = &v
+}
+
 // GetUse returns the Use field value
 func (o *JsonWebKey) GetUse() string {
 	if o == nil {
@@ -623,6 +657,9 @@ func (o JsonWebKey) ToMap() (map[string]interface{}, error) {
 	}
 	if !IsNil(o.Qi) {
 		toSerialize["qi"] = o.Qi
+	}
+	if !IsNil(o.Set) {
+		toSerialize["set"] = o.Set
 	}
 	toSerialize["use"] = o.Use
 	if !IsNil(o.X) {

@@ -4,12 +4,14 @@
 package client
 
 import (
+	"bytes"
 	"context"
 	"crypto/subtle"
 	"encoding/json"
 	"io"
 	"net/http"
 	"net/url"
+	"reflect"
 	"slices"
 	"strings"
 	"time"
@@ -50,6 +52,91 @@ func (h *Handler) SetAdminRoutes(r *httprouterx.RouterAdmin) {
 	r.PUT(ClientsHandlerPath+"/{id}/lifespans", h.setOAuth2ClientLifespans)
 	r.POST(ClientsHandlerPath+"/{id}/secrets/rotate", h.rotateOAuth2ClientSecret)
 	r.DELETE(ClientsHandlerPath+"/{id}/secrets/rotate", h.deleteRotatedOAuth2ClientSecrets)
+}
+
+// resolveAdminClientID returns the client ID addressed by an admin route.
+// A client ID can be a URL, which proxies often reject percent-encoded in
+// the path, so the query form addresses it as /admin/clients/-?client_id=<id>.
+// Without the query parameter, "-" addresses the client whose ID is "-". If
+// the path holds a client ID and client_id is also set, both must be equal.
+func resolveAdminClientID(r *http.Request) (string, error) {
+	pathID := r.PathValue("id")
+	values, present := r.URL.Query()["client_id"]
+	if !present {
+		return pathID, nil
+	}
+	if len(values) != 1 || values[0] == "" {
+		return "", herodot.ErrBadRequest().WithReason("The client_id query parameter must be set exactly once to a non-empty client ID.")
+	}
+	if pathID == "-" || pathID == values[0] {
+		return values[0], nil
+	}
+	return "", herodot.ErrBadRequest().WithReason("The client ID in the path and the client_id query parameter must be equal.")
+}
+
+// applyPartialClientUpdate overlays only the fields present in a partial
+// client object onto the existing client, leaving every other field as is.
+func applyPartialClientUpdate(existing *Client, patchJSON []byte) (*Client, error) {
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(patchJSON, &fields); err != nil {
+		return nil, herodot.ErrBadRequest().WithReasonf("Unable to decode the request body: %s", err)
+	}
+	allowed := map[string]bool{}
+	t := reflect.TypeOf(Client{})
+	for i := range t.NumField() {
+		name, _, _ := strings.Cut(t.Field(i).Tag.Get("json"), ",")
+		if name != "" && name != "-" {
+			allowed[name] = true
+		}
+	}
+	for name := range fields {
+		if !allowed[name] {
+			return nil, herodot.ErrBadRequest().WithReasonf("Unknown or read-only field %q in partial client update.", name)
+		}
+	}
+	if raw, ok := fields["client_id"]; ok {
+		var id string
+		if err := json.Unmarshal(raw, &id); err != nil || id != existing.ID {
+			return nil, herodot.ErrBadRequest().WithReason("The client_id is immutable and must match the addressed client.")
+		}
+		delete(fields, "client_id")
+	}
+	// Fields that are not part of the wire representation must survive the
+	// round trip through JSON.
+	for _, name := range []string{"created_at", "registration_access_token", "registration_client_uri"} {
+		delete(fields, name)
+	}
+	base, err := json.Marshal(existing)
+	if err != nil {
+		return nil, err
+	}
+	var merged map[string]json.RawMessage
+	if err := json.Unmarshal(base, &merged); err != nil {
+		return nil, err
+	}
+	for name, raw := range fields {
+		if string(raw) == "null" {
+			delete(merged, name)
+		} else {
+			merged[name] = raw
+		}
+	}
+	out, err := json.Marshal(merged)
+	if err != nil {
+		return nil, err
+	}
+	updated := new(Client)
+	if err := json.Unmarshal(out, updated); err != nil {
+		return nil, herodot.ErrBadRequest().WithReasonf("Unable to decode the request body: %s", err)
+	}
+	updated.ID = existing.ID
+	updated.NID = existing.NID
+	updated.RotatedSecrets = existing.RotatedSecrets
+	updated.RegistrationAccessToken = existing.RegistrationAccessToken
+	updated.RegistrationAccessTokenSignature = existing.RegistrationAccessTokenSignature
+	updated.RegistrationClientURI = existing.RegistrationClientURI
+	updated.CreatedAt = existing.CreatedAt
+	return updated, nil
 }
 
 func (h *Handler) SetPublicRoutes(r *httprouterx.RouterPublic) {
@@ -261,7 +348,12 @@ func (h *Handler) setOAuth2Client(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	c.ID = r.PathValue("id")
+	id, err := resolveAdminClientID(r)
+	if err != nil {
+		h.r.Writer().WriteError(w, r, err)
+		return
+	}
+	c.ID = id
 	if err := h.updateClient(r.Context(), &c, h.r.ClientValidator().Validate); err != nil {
 		h.r.Writer().WriteError(w, r, err)
 		return
@@ -405,7 +497,8 @@ type _ struct {
 //
 // # Patch OAuth 2.0 Client
 //
-// Patch an existing OAuth 2.0 Client using JSON Patch. If you update
+// Patch an existing OAuth 2.0 Client using JSON Patch, or a partial client
+// object in which only the provided fields are changed. If you update
 // `client_secret`, the secret will be updated and returned via the API. This is
 // the only time you will be able to retrieve the client secret. Passing a new
 // `client_secret` will clear all rotated secrets.
@@ -437,7 +530,11 @@ func (h *Handler) patchOAuth2Client(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	id := r.PathValue("id")
+	id, err := resolveAdminClientID(r)
+	if err != nil {
+		h.r.Writer().WriteError(w, r, err)
+		return
+	}
 	client, err := h.r.ClientManager().GetConcreteClient(r.Context(), id)
 	if err != nil {
 		h.r.Writer().WriteError(w, r, err)
@@ -446,7 +543,12 @@ func (h *Handler) patchOAuth2Client(w http.ResponseWriter, r *http.Request) {
 
 	oldSecret := client.Secret
 
-	client, err = jsonx.ApplyJSONPatch(patchJSON, client, "/id", "/RotatedSecrets", "rotated_secrets")
+	if trimmed := bytes.TrimSpace(patchJSON); len(trimmed) > 0 && trimmed[0] == '{' {
+		// Partial object form: only the provided fields are changed.
+		client, err = applyPartialClientUpdate(client, trimmed)
+	} else {
+		client, err = jsonx.ApplyJSONPatch(patchJSON, client, "/id", "/RotatedSecrets", "rotated_secrets")
+	}
 	if err != nil {
 		h.r.Writer().WriteError(w, r, err)
 		return
@@ -586,7 +688,11 @@ type _ struct {
 //	Extensions:
 //	  x-ory-ratelimit-bucket: hydra-admin-high
 func (h *Handler) Get(w http.ResponseWriter, r *http.Request) {
-	id := r.PathValue("id")
+	id, err := resolveAdminClientID(r)
+	if err != nil {
+		h.r.Writer().WriteError(w, r, err)
+		return
+	}
 	c, err := h.r.ClientManager().GetConcreteClient(r.Context(), id)
 	if err != nil {
 		h.r.Writer().WriteError(w, r, err)
@@ -698,7 +804,11 @@ type _ struct {
 //	Extensions:
 //	  x-ory-ratelimit-bucket: hydra-admin-low
 func (h *Handler) deleteOAuth2Client(w http.ResponseWriter, r *http.Request) {
-	id := r.PathValue("id")
+	id, err := resolveAdminClientID(r)
+	if err != nil {
+		h.r.Writer().WriteError(w, r, err)
+		return
+	}
 	if err := h.r.ClientManager().DeleteClient(r.Context(), id); err != nil {
 		h.r.Writer().WriteError(w, r, err)
 		return
@@ -739,7 +849,11 @@ type _ struct {
 //	Extensions:
 //	  x-ory-ratelimit-bucket: hydra-admin-low
 func (h *Handler) setOAuth2ClientLifespans(w http.ResponseWriter, r *http.Request) {
-	id := r.PathValue("id")
+	id, err := resolveAdminClientID(r)
+	if err != nil {
+		h.r.Writer().WriteError(w, r, err)
+		return
+	}
 	c, err := h.r.ClientManager().GetConcreteClient(r.Context(), id)
 	if err != nil {
 		h.r.Writer().WriteError(w, r, err)
@@ -887,7 +1001,9 @@ type _ struct {
 //
 // Rotates an OAuth 2.0 client's secrets. The old secret will remain valid for
 // authentication, allowing for zero-downtime secret rotations. A new secret
-// will be generated and returned in the response.
+// will be generated and returned in the response. Send an optional JSON body
+// {"client_secret": "..."} (at least 6 bytes) to rotate to a chosen secret
+// instead of a generated one.
 //
 // Up to five rotated secrets are retained. Use the
 // `deleteRotatedOAuth2ClientSecrets` endpoint to remove old rotated secrets
@@ -906,7 +1022,11 @@ type _ struct {
 //	Extensions:
 //	  x-ory-ratelimit-bucket: hydra-admin-high
 func (h *Handler) rotateOAuth2ClientSecret(w http.ResponseWriter, r *http.Request) {
-	id := r.PathValue("id")
+	id, err := resolveAdminClientID(r)
+	if err != nil {
+		h.r.Writer().WriteError(w, r, err)
+		return
+	}
 	c, err := h.r.ClientManager().GetConcreteClient(r.Context(), id)
 	if err != nil {
 		h.r.Writer().WriteError(w, r, err)
@@ -923,12 +1043,43 @@ func (h *Handler) rotateOAuth2ClientSecret(w http.ResponseWriter, r *http.Reques
 		c.RotatedSecrets = append([]string{oldSecret}, c.RotatedSecrets[:min(4, len(c.RotatedSecrets))]...) // Keep only the 5 most recent secrets
 	}
 
-	secretb, err := x.GenerateSecret(26)
-	if err != nil {
-		h.r.Writer().WriteError(w, r, err)
-		return
+	// The body is optional: send {"client_secret": "..."} to rotate to a
+	// chosen secret (for example to carry the same secret across
+	// environments), omit it to generate a random one.
+	newSecret := ""
+	if r.Body != nil {
+		body, err := io.ReadAll(r.Body)
+		if err != nil {
+			h.r.Writer().WriteError(w, r, err)
+			return
+		}
+		if len(bytes.TrimSpace(body)) > 0 {
+			var req struct {
+				ClientSecret *string `json:"client_secret"`
+			}
+			dec := json.NewDecoder(bytes.NewReader(body))
+			dec.DisallowUnknownFields()
+			if err := dec.Decode(&req); err != nil {
+				h.r.Writer().WriteError(w, r, herodot.ErrBadRequest().WithReasonf("Unable to decode the request body: %s", err))
+				return
+			}
+			if req.ClientSecret != nil {
+				if len(*req.ClientSecret) < 6 {
+					h.r.Writer().WriteError(w, r, herodot.ErrBadRequest().WithReason("The client_secret must be at least 6 bytes long."))
+					return
+				}
+				newSecret = *req.ClientSecret
+			}
+		}
 	}
-	newSecret := string(secretb)
+	if newSecret == "" {
+		secretb, err := x.GenerateSecret(26)
+		if err != nil {
+			h.r.Writer().WriteError(w, r, err)
+			return
+		}
+		newSecret = string(secretb)
+	}
 	c.Secret = newSecret
 
 	if err := h.updateClient(r.Context(), c, h.r.ClientValidator().Validate); err != nil {
@@ -971,7 +1122,11 @@ type _ struct {
 //	Extensions:
 //	  x-ory-ratelimit-bucket: hydra-admin-high
 func (h *Handler) deleteRotatedOAuth2ClientSecrets(w http.ResponseWriter, r *http.Request) {
-	id := r.PathValue("id")
+	id, err := resolveAdminClientID(r)
+	if err != nil {
+		h.r.Writer().WriteError(w, r, err)
+		return
+	}
 	c, err := h.r.ClientManager().GetConcreteClient(r.Context(), id)
 	if err != nil {
 		h.r.Writer().WriteError(w, r, err)

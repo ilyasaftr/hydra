@@ -10,7 +10,7 @@
   "metadata": {},
   "owner": "",
   "policy_uri": "",
-  "scope": "offline_access offline openid",
+  "scope": "offline_access openid",
   "skip_consent": false,
   "subject_type": "public",
   "token_endpoint_auth_method": "client_secret_post",

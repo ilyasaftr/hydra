@@ -14,7 +14,7 @@
   "response_types": [
     "code"
   ],
-  "scope": "offline_access offline openid",
+  "scope": "offline_access openid",
   "skip_consent": false,
   "skip_logout_consent": false,
   "subject_type": "public",

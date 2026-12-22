@@ -439,6 +439,11 @@ func (c *Client) BeforeSave(_ *pop.Connection) error {
 	return nil
 }
 
+// GetMetadata returns the raw client metadata JSON document.
+func (c *Client) GetMetadata() []byte {
+	return []byte(c.Metadata)
+}
+
 func (c *Client) GetID() string {
 	return c.ID
 }

@@ -14,6 +14,7 @@ import (
 	"github.com/pkg/errors"
 
 	"github.com/ory/hydra/v2/fosite"
+	"github.com/ory/hydra/v2/fosite/handler/dpop"
 )
 
 var _ fosite.TokenEndpointHandler = (*RefreshTokenGrantHandler)(nil)
@@ -100,6 +101,16 @@ func (c *RefreshTokenGrantHandler) HandleTokenEndpointRequest(ctx context.Contex
 	} else {
 		request.GetRequestForm().Del(fosite.DPoPJKTFormParameter)
 	}
+	// A DPoP-bound refresh token must be redeemed with a proof from
+	// the bound key (see dpop.VerifyBoundRefresh for the gated
+	// first-party exemption). This runs before anything is granted,
+	// rotated or consumed, so a failed proof leaves the token intact
+	// for the right key.
+	if err := dpop.VerifyBoundRefresh(ctx, c.Storage, c.Config, request.GetClient(),
+		request.GetRequestForm().Get(fosite.DPoPJKTFormParameter)); err != nil {
+		return err
+	}
+
 	request.SetRequestedScopes(originalRequest.GetRequestedScopes())
 	request.SetRequestedAudience(originalRequest.GetRequestedAudience())
 

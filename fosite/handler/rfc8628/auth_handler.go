@@ -112,15 +112,14 @@ func (d *DeviceAuthHandler) handleDeviceAuthSession(ctx context.Context, dar fos
 func (d *DeviceAuthHandler) validateDPoPBinding(ctx context.Context, dar fosite.DeviceRequester) error {
 	jkt, err := dpop.ValidateBindingParameter(
 		dar.GetRequestForm(),
-		dar.GetClient().GetID(),
-		dpop.RequiredClients(ctx, d.Config),
+		dpop.ClientMustBind(ctx, d.Config, dar.GetClient()),
 		"This client must bind the device code to a DPoP key by sending dpop_jkt.",
 	)
 	if err != nil {
 		return err
 	}
 	if !dpop.Policy(ctx, d.Config).Enabled &&
-		(jkt != "" || dpop.IsRequiredClient(ctx, d.Config, dar.GetClient().GetID())) {
+		(jkt != "" || dpop.ClientMustBind(ctx, d.Config, dar.GetClient())) {
 		return errorsx.WithStack(fosite.ErrInvalidRequest.WithHint("DPoP is disabled by configuration (oauth2.dpop.enabled)."))
 	}
 

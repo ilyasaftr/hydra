@@ -36,6 +36,19 @@ type Client interface {
 	GetAudience() Arguments
 }
 
+// ClientWithMetadata is implemented by clients that carry registration
+// metadata (the OAuth 2.0 client metadata document). The DPoP profile
+// reads klawu_dpop_bound from it: a client registered as DPoP-bound must
+// bind its codes even when it is not named in the required-clients
+// configuration, so marking a client at registration is sufficient and
+// no per-client configuration edit is needed.
+type ClientWithMetadata interface {
+	Client
+
+	// GetMetadata returns the raw client metadata JSON document.
+	GetMetadata() []byte
+}
+
 // ClientWithSecretRotation extends Client interface by a method providing a slice of rotated secrets.
 type ClientWithSecretRotation interface {
 	Client

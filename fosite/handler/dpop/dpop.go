@@ -199,10 +199,41 @@ func RequiredClients(ctx context.Context, config any) []string {
 	return nil
 }
 
-// IsRequiredClient reports whether clientID must bind its codes to a DPoP
-// key under the given configuration.
+// IsRequiredClient reports whether clientID is named in the
+// required-clients configuration. Those clients are first-party and
+// their refresh tokens are redeemed through a sender-constrained gate
+// in front of Hydra (the edge blocks direct refresh for them), so the
+// refresh handler does not re-verify a proof for them; see
+// VerifyBoundRefresh.
 func IsRequiredClient(ctx context.Context, config any, clientID string) bool {
 	return slices.Contains(RequiredClients(ctx, config), clientID)
+}
+
+// MetadataBoundKey is the client metadata member that marks a client
+// DPoP-bound at registration.
+const MetadataBoundKey = "klawu_dpop_bound"
+
+// ClientMustBind reports whether client must bind its codes to a DPoP
+// key: either it is named in the required-clients configuration, or it
+// was registered with metadata klawu_dpop_bound=true. Registration
+// alone is sufficient; no configuration edit per client is needed.
+func ClientMustBind(ctx context.Context, config any, client fosite.Client) bool {
+	if client == nil {
+		return false
+	}
+	if IsRequiredClient(ctx, config, client.GetID()) {
+		return true
+	}
+	mc, ok := client.(fosite.ClientWithMetadata)
+	if !ok {
+		return false
+	}
+	var metadata map[string]json.RawMessage
+	if err := json.Unmarshal(mc.GetMetadata(), &metadata); err != nil {
+		return false
+	}
+	var bound bool
+	return json.Unmarshal(metadata[MetadataBoundKey], &bound) == nil && bound
 }
 
 // ValidateBindingParameter checks the dpop_jkt form parameter of an
@@ -211,7 +242,7 @@ func IsRequiredClient(ctx context.Context, config any, clientID string) bool {
 // invalid_request and no code may be issued; requiredHint explains the
 // missing case for the flow at hand. It returns the validated thumbprint,
 // or "" for an unbound request from a client that may opt out.
-func ValidateBindingParameter(form url.Values, clientID string, required []string, requiredHint string) (string, error) {
+func ValidateBindingParameter(form url.Values, required bool, requiredHint string) (string, error) {
 	values := form[fosite.DPoPJKTFormParameter]
 	if len(values) > 1 {
 		return "", errorsx.WithStack(fosite.ErrInvalidRequest.WithHint("The dpop_jkt parameter must not be sent more than once."))
@@ -223,7 +254,7 @@ func ValidateBindingParameter(form url.Values, clientID string, required []strin
 			return "", errorsx.WithStack(fosite.ErrInvalidRequest.WithHint("The dpop_jkt parameter must be the base64url-encoded SHA-256 thumbprint of the DPoP public key."))
 		}
 	}
-	if jkt == "" && slices.Contains(required, clientID) {
+	if jkt == "" && required {
 		return "", errorsx.WithStack(fosite.ErrInvalidRequest.WithHint(requiredHint))
 	}
 	return jkt, nil
@@ -238,13 +269,12 @@ func ValidateBindingParameter(form url.Values, clientID string, required []strin
 func ValidateAuthorizeBinding(ctx context.Context, config any, ar fosite.AuthorizeRequester) error {
 	if !Policy(ctx, config).Enabled &&
 		(len(ar.GetRequestForm()[fosite.DPoPJKTFormParameter]) > 0 ||
-			slices.Contains(RequiredClients(ctx, config), ar.GetClient().GetID())) {
+			ClientMustBind(ctx, config, ar.GetClient())) {
 		return errorsx.WithStack(fosite.ErrInvalidRequest.WithHint("DPoP is disabled by configuration (oauth2.dpop.enabled)."))
 	}
 	_, err := ValidateBindingParameter(
 		ar.GetRequestForm(),
-		ar.GetClient().GetID(),
-		RequiredClients(ctx, config),
+		ClientMustBind(ctx, config, ar.GetClient()),
 		"This client must bind the authorization code to a DPoP key by sending dpop_jkt.",
 	)
 	return err
@@ -280,6 +310,37 @@ func VerifyBoundCode(ctx context.Context, storage, config any, jkt, code string)
 		Code:            code,
 		RequireCodeHash: true,
 		RequireNonce:    Policy(ctx, config).ReplayProtection == "nonce",
+	}, time.Now().UTC())
+	if err != nil {
+		return MapProofError(err)
+	}
+	return nil
+}
+
+// VerifyBoundRefresh requires a valid DPoP proof for redeeming a
+// DPoP-bound refresh token at the token endpoint, consuming the proof
+// jti on success. Without it a stolen bound refresh token could mint
+// fresh bound access tokens indefinitely, even though using them needs
+// the key. The proof carries no c_s256 (there is no code) and, in
+// nonce replay-protection mode, must carry a fresh server nonce, so
+// the client gets the same use_dpop_nonce round trip as code
+// redemption. Error mapping matches VerifyBoundCode, and a failed
+// proof does not consume or rotate the refresh token.
+//
+// Clients named in the required-clients configuration are exempt:
+// they are first-party, the edge blocks their direct refresh at
+// Hydra, and their refresh is sender-constrained at the gate in front
+// of Hydra, which forwards without a proof Hydra could verify (the
+// proof there is made for the gate URL). Every other bound client
+// refreshes directly at Hydra and must prove here.
+func VerifyBoundRefresh(ctx context.Context, storage, config any, client fosite.Client, jkt string) error {
+	if jkt == "" || IsRequiredClient(ctx, config, client.GetID()) {
+		return nil
+	}
+	err := VerifyProof(ctx, storage, config, HeadersFromContext(ctx), Expectation{
+		HTU:          IssuerEndpoint(ctx, config, TokenPath),
+		BoundJKT:     jkt,
+		RequireNonce: Policy(ctx, config).ReplayProtection == "nonce",
 	}, time.Now().UTC())
 	if err != nil {
 		return MapProofError(err)

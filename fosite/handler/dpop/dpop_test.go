@@ -50,22 +50,21 @@ func TestValidateBindingParameter(t *testing.T) {
 	for _, tc := range []struct {
 		d        string
 		form     url.Values
-		clientID string
-		required []string
+		required bool
 		wantJKT  string
 		wantErr  bool
 	}{
-		{d: "opt-in", form: url.Values{"dpop_jkt": {jkt}}, clientID: "other", wantJKT: jkt},
-		{d: "unbound optional", form: url.Values{}, clientID: "other"},
-		{d: "required satisfied", form: url.Values{"dpop_jkt": {jkt}}, clientID: "klawu-cli", required: []string{"klawu-cli"}, wantJKT: jkt},
-		{d: "required missing", form: url.Values{}, clientID: "klawu-cli", required: []string{"klawu-cli"}, wantErr: true},
-		{d: "malformed", form: url.Values{"dpop_jkt": {"not-a-thumbprint"}}, clientID: "other", wantErr: true},
-		{d: "empty value", form: url.Values{"dpop_jkt": {""}}, clientID: "other", wantErr: true},
-		{d: "duplicate", form: url.Values{"dpop_jkt": {jkt, jkt}}, clientID: "other", wantErr: true},
-		{d: "duplicate different", form: url.Values{"dpop_jkt": {jkt, validJKT()}}, clientID: "klawu-cli", required: []string{"klawu-cli"}, wantErr: true},
+		{d: "opt-in", form: url.Values{"dpop_jkt": {jkt}}, wantJKT: jkt},
+		{d: "unbound optional", form: url.Values{}},
+		{d: "required satisfied", form: url.Values{"dpop_jkt": {jkt}}, required: true, wantJKT: jkt},
+		{d: "required missing", form: url.Values{}, required: true, wantErr: true},
+		{d: "malformed", form: url.Values{"dpop_jkt": {"not-a-thumbprint"}}, wantErr: true},
+		{d: "empty value", form: url.Values{"dpop_jkt": {""}}, wantErr: true},
+		{d: "duplicate", form: url.Values{"dpop_jkt": {jkt, jkt}}, wantErr: true},
+		{d: "duplicate different", form: url.Values{"dpop_jkt": {jkt, validJKT()}}, required: true, wantErr: true},
 	} {
 		t.Run(tc.d, func(t *testing.T) {
-			got, err := dpop.ValidateBindingParameter(tc.form, tc.clientID, tc.required, "required hint")
+			got, err := dpop.ValidateBindingParameter(tc.form, tc.required, "required hint")
 			if tc.wantErr {
 				require.Error(t, err)
 				assert.ErrorIs(t, err, fosite.ErrInvalidRequest)
@@ -102,4 +101,34 @@ func TestRequiredClients(t *testing.T) {
 		DeviceDPoPRequiredClients: []string{"klawu-cli", "b"},
 	}
 	assert.Equal(t, []string{"a", "klawu-cli", "b"}, dpop.RequiredClients(ctx, cfg))
+}
+
+type metadataClient struct {
+	fosite.DefaultClient
+	metadata string
+}
+
+func (c *metadataClient) GetMetadata() []byte { return []byte(c.metadata) }
+
+func TestClientMustBind(t *testing.T) {
+	ctx := context.Background()
+	cfg := &fosite.Config{DPoPRequiredClients: []string{"klawu-cli"}}
+
+	assert.True(t, dpop.ClientMustBind(ctx, cfg, &metadataClient{
+		DefaultClient: fosite.DefaultClient{ID: "klawu-cli"}, metadata: `{}`,
+	}), "config-listed client must bind")
+	assert.True(t, dpop.ClientMustBind(ctx, cfg, &metadataClient{
+		DefaultClient: fosite.DefaultClient{ID: "third-party"},
+		metadata:      `{"klawu_dpop_bound": true}`,
+	}), "metadata-bound client must bind without a config edit")
+	assert.False(t, dpop.ClientMustBind(ctx, cfg, &metadataClient{
+		DefaultClient: fosite.DefaultClient{ID: "third-party"},
+		metadata:      `{"klawu_dpop_bound": false}`,
+	}))
+	assert.False(t, dpop.ClientMustBind(ctx, cfg, &metadataClient{
+		DefaultClient: fosite.DefaultClient{ID: "third-party"}, metadata: `not json`,
+	}))
+	assert.False(t, dpop.ClientMustBind(ctx, cfg, &fosite.DefaultClient{ID: "third-party"}),
+		"client without metadata support and not config-listed may opt in")
+	assert.False(t, dpop.ClientMustBind(ctx, cfg, nil))
 }

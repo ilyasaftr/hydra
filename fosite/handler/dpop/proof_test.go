@@ -15,6 +15,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 	"strings"
 	"sync"
 	"testing"
@@ -282,4 +283,48 @@ func TestVerifyProofNonceMode(t *testing.T) {
 	noSecret := &fosite.Config{DPoP: fosite.DPoPConfig{ReplayProtection: "nonce"}}
 	err = dpop.VerifyProof(ctx, store, noSecret, []string{proofWith(key, "jti-8", nonce)}, exp, now)
 	assert.ErrorIs(t, err, dpop.ErrStorage)
+}
+
+func TestVerifyBoundRefresh(t *testing.T) {
+	now := time.Now().UTC()
+	key, err := mldsa.GenerateKey(mldsa.MLDSA44())
+	require.NoError(t, err)
+	other, err := mldsa.GenerateKey(mldsa.MLDSA44())
+	require.NoError(t, err)
+	jkt := thumbprint(t, key.PublicKey())
+	cfg := &fosite.Config{
+		AccessTokenIssuer:   "https://issuer.example",
+		DPoPRequiredClients: []string{"klawu-cli"},
+	}
+	store := &memoryBlacklist{seen: map[string]bool{}}
+	client := &fosite.DefaultClient{ID: "third-party"}
+	ctxWithProof := func(proof string) context.Context {
+		req := &http.Request{Header: http.Header{}}
+		if proof != "" {
+			req.Header.Set(dpop.Header, proof)
+		}
+		return context.WithValue(context.Background(), fosite.RequestContextKey, req)
+	}
+	refreshClaims := func(jti string) map[string]any {
+		return map[string]any{
+			"jti": jti, "htm": "POST",
+			"htu": "https://issuer.example/oauth2/token", "iat": now.Unix(),
+		}
+	}
+
+	// No proof: rejected, token not consumed.
+	err = dpop.VerifyBoundRefresh(ctxWithProof(""), store, cfg, client, jkt)
+	assert.ErrorIs(t, err, fosite.ErrInvalidDPoPProof)
+	// Wrong key: generic invalid_grant, no oracle.
+	err = dpop.VerifyBoundRefresh(
+		ctxWithProof(signProof(t, other, refreshClaims("jti-wrong"))), store, cfg, client, jkt)
+	assert.ErrorIs(t, err, fosite.ErrInvalidGrant)
+	// Right key: accepted.
+	require.NoError(t, dpop.VerifyBoundRefresh(
+		ctxWithProof(signProof(t, key, refreshClaims("jti-right"))), store, cfg, client, jkt))
+	// Gated first-party client: exempt, its gate verifies the proof.
+	require.NoError(t, dpop.VerifyBoundRefresh(
+		ctxWithProof(""), store, cfg, &fosite.DefaultClient{ID: "klawu-cli"}, jkt))
+	// Unbound refresh token: no proof needed.
+	require.NoError(t, dpop.VerifyBoundRefresh(ctxWithProof(""), store, cfg, client, ""))
 }

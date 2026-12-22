@@ -14,6 +14,12 @@ type JSONWebKey struct {
 	// example: sig
 	Use string `json:"use,omitempty"`
 
+	// The name of the JSON Web Key Set this key belongs to. Only present in
+	// responses from the admin API, not in the well-known JWKS document.
+	//
+	// example: hydra.openid.id-token
+	Set string `json:"set,omitempty"`
+
 	// The "kty" (key type) parameter identifies the cryptographic algorithm
 	// family used with the key, such as "RSA" or "EC". "kty" values should
 	// either be registered in the IANA "JSON Web Key Types" registry

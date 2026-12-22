@@ -44,6 +44,35 @@ type jsonWebKeySet struct {
 	Keys []x.JSONWebKey `json:"keys"`
 }
 
+// keySetWithSetName renders a key set for the admin API with each key
+// carrying the name of the set it belongs to in its "set" attribute.
+func keySetWithSetName(setName string, keys *jose.JSONWebKeySet) (any, error) {
+	out := make([]json.RawMessage, 0, len(keys.Keys))
+	for i := range keys.Keys {
+		raw, err := json.Marshal(&keys.Keys[i])
+		if err != nil {
+			return nil, err
+		}
+		var key map[string]json.RawMessage
+		if err := json.Unmarshal(raw, &key); err != nil {
+			return nil, err
+		}
+		setRaw, err := json.Marshal(setName)
+		if err != nil {
+			return nil, err
+		}
+		key["set"] = setRaw
+		raw, err = json.Marshal(key)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, raw)
+	}
+	return struct {
+		Keys []json.RawMessage `json:"keys"`
+	}{Keys: out}, nil
+}
+
 func NewHandler(r InternalRegistry) *Handler {
 	return &Handler{r: r}
 }
@@ -172,7 +201,12 @@ func (h *Handler) getJsonWebKey(w http.ResponseWriter, r *http.Request) {
 	}
 	keys = ExcludeOpaquePrivateKeys(keys)
 
-	h.r.Writer().Write(w, r, keys)
+	withSet, err := keySetWithSetName(setName, keys)
+	if err != nil {
+		h.r.Writer().WriteError(w, r, err)
+		return
+	}
+	h.r.Writer().Write(w, r, withSet)
 }
 
 // Get JSON Web Key Set Parameters
@@ -218,7 +252,12 @@ func (h *Handler) getJsonWebKeySet(w http.ResponseWriter, r *http.Request) {
 	}
 	keys = ExcludeOpaquePrivateKeys(keys)
 
-	h.r.Writer().Write(w, r, keys)
+	withSet, err := keySetWithSetName(setName, keys)
+	if err != nil {
+		h.r.Writer().WriteError(w, r, err)
+		return
+	}
+	h.r.Writer().Write(w, r, withSet)
 }
 
 // Create JSON Web Key Set Request

@@ -460,6 +460,24 @@ type HandledDeviceUserAuthRequest struct {
 
 	// Client is the OAuth 2.0 Client that initiated the request.
 	Client *client.Client `json:"client"`
+
+	// Initiation carries the anti-phishing context of the device
+	// authorization request (bound DPoP key, initiation IP and time),
+	// recorded server-side at device authorization time. It is merged
+	// into the flow context so the consent request exposes it to the
+	// consent screen. Nil when no context was recorded.
+	Initiation *DeviceInitiationContext `json:"initiation,omitempty"`
+}
+
+// DeviceInitiationContext is the server-recorded context of a device
+// authorization request, shown on the consent screen so the user can
+// verify the sign-in is the one they started: the DPoP key thumbprint
+// the issued tokens will be bound to (compare with the fingerprint the
+// CLI prints), the IP the request was initiated from, and when.
+type DeviceInitiationContext struct {
+	DPoPJKT      string    `json:"dpop_jkt,omitempty"`
+	InitiationIP string    `json:"initiation_ip,omitempty"`
+	InitiatedAt  time.Time `json:"initiated_at,omitempty"`
 }
 
 // Contains information on an ongoing login request.

@@ -6,8 +6,10 @@ package consent
 import (
 	"cmp"
 	"encoding/json"
+	"net"
 	"net/http"
 	"net/url"
+	"regexp"
 	"time"
 
 	"github.com/pkg/errors"
@@ -1085,6 +1087,7 @@ func (h *Handler) acceptUserCodeRequest(w http.ResponseWriter, r *http.Request) 
 		DeviceCodeRequestID: userCodeRequest.GetID(),
 		RequestedScope:      []string(userCodeRequest.GetRequestedScopes()),
 		RequestedAudience:   []string(userCodeRequest.GetRequestedAudience()),
+		Initiation:          deviceInitiationContext(userCodeRequest),
 	}
 
 	// Append the client_id to the original RequestURL, as it is needed for the login flow
@@ -1122,4 +1125,32 @@ func (h *Handler) acceptUserCodeRequest(w http.ResponseWriter, r *http.Request) 
 	h.r.Writer().Write(w, r, &flow.OAuth2RedirectTo{
 		RedirectTo: urlx.SetQuery(ru, url.Values{"device_verifier": {verifier}, "client_id": {userCodeRequest.GetClient().GetID()}}).String(),
 	})
+}
+
+// dpopJKTPattern matches a well-formed RFC 7638 SHA-256 thumbprint
+// (base64url, 43 chars). Only a well-formed bound thumbprint is shown
+// on the consent screen; anything else is dropped rather than displayed.
+var dpopJKTPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{43}$`)
+
+// deviceInitiationContext extracts the anti-phishing context recorded at
+// device authorization time from the stored user code request: the bound
+// DPoP thumbprint, the server-stamped initiation IP, and when the
+// request was initiated. Returns nil when nothing usable was recorded
+// (for example a device code issued before initiation stamping existed).
+func deviceInitiationContext(userCodeRequest fosite.DeviceRequester) *flow.DeviceInitiationContext {
+	form := userCodeRequest.GetRequestForm()
+	initiation := &flow.DeviceInitiationContext{}
+	if jkt := form.Get(fosite.DPoPJKTFormParameter); dpopJKTPattern.MatchString(jkt) {
+		initiation.DPoPJKT = jkt
+	}
+	if ip := net.ParseIP(form.Get(fosite.DeviceInitiationIPFormParameter)); ip != nil {
+		initiation.InitiationIP = ip.String()
+	}
+	if requestedAt := userCodeRequest.GetRequestedAt(); !requestedAt.IsZero() {
+		initiation.InitiatedAt = requestedAt.UTC()
+	}
+	if initiation.DPoPJKT == "" && initiation.InitiationIP == "" && initiation.InitiatedAt.IsZero() {
+		return nil
+	}
+	return initiation
 }

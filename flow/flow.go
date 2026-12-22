@@ -5,6 +5,7 @@ package flow
 
 import (
 	"context"
+	"encoding/json"
 	"time"
 
 	"github.com/gofrs/uuid"
@@ -288,6 +289,41 @@ func (f *Flow) HandleDeviceUserAuthRequest(h *HandledDeviceUserAuthRequest) erro
 	f.RequestedScope = h.RequestedScope
 	f.RequestedAudience = h.RequestedAudience
 
+	if h.Initiation != nil {
+		if err := f.mergeDeviceInitiationContext(h.Initiation); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+// DeviceInitiationContextKey is the flow context key under which the
+// device initiation context is exposed on the consent request.
+const DeviceInitiationContextKey = "klawu_device_initiation"
+
+// mergeDeviceInitiationContext records the device initiation context in
+// the flow context (exposed verbatim on the consent request) without
+// dropping context set by other steps.
+func (f *Flow) mergeDeviceInitiationContext(initiation *DeviceInitiationContext) error {
+	contextMap := map[string]json.RawMessage{}
+	if len(f.Context) > 0 {
+		if err := json.Unmarshal(f.Context, &contextMap); err != nil {
+			// A malformed existing context must not block the device
+			// flow; start fresh rather than failing sign-in.
+			contextMap = map[string]json.RawMessage{}
+		}
+	}
+	encoded, err := json.Marshal(initiation)
+	if err != nil {
+		return err
+	}
+	contextMap[DeviceInitiationContextKey] = encoded
+	merged, err := json.Marshal(contextMap)
+	if err != nil {
+		return err
+	}
+	f.Context = merged
 	return nil
 }
 

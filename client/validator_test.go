@@ -481,3 +481,15 @@ func TestValidateDynamicRegistrationLifespanCap(t *testing.T) {
 	require.Error(t, v.ValidateDynamicRegistration(t.Context(), negative))
 	require.Error(t, v.Validate(t.Context(), negative))
 }
+
+func TestValidateRejectsRetiredLegacyScopes(t *testing.T) {
+	reg := testhelpers.NewRegistryMemory(t, driver.WithConfigOptions(configx.WithValues(map[string]any{
+		config.KeySubjectTypesSupported: []string{"pairwise", "public"},
+		config.KeyDefaultClientScope:    []string{"openid"},
+	})))
+	v := NewValidator(reg)
+	legacy := "com.klawu." + "cli" + ".read"
+	err := v.Validate(context.Background(), &Client{ID: "legacy", Scope: "openid " + legacy})
+	require.Error(t, err)
+	require.NoError(t, v.Validate(context.Background(), &Client{ID: "ok", Scope: "openid com.klawu.ticket.read"}))
+}

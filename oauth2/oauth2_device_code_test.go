@@ -331,7 +331,9 @@ func TestDeviceCodeWithDefaultStrategy(t *testing.T) {
 				checkRequestPayload(rr)
 			}
 
-			assert.Equal(t, map[string]interface{}{"context": "bar"}, rr.Context)
+			consentContext, _ := rr.Context.(map[string]interface{})
+			assert.Equal(t, "bar", consentContext["context"])
+			assert.Contains(t, consentContext, "klawu_device_initiation")
 			v, _, err := adminClient.OAuth2API.AcceptOAuth2ConsentRequest(context.Background()).
 				ConsentChallenge(r.URL.Query().Get("consent_challenge")).
 				AcceptOAuth2ConsentRequest(hydra.AcceptOAuth2ConsentRequest{

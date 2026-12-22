@@ -1,4 +1,4 @@
--- migrations hash: 14de04dcdbd3e9b00922807be554550705bf44b836351e0eeffdac2871efff8c5cc087a08319b435d9a66cb6d9b16eed397a786833efa790956304dadc6229d8
+-- migrations hash: f55bf4bdbfc38589dcf376e7d1400b7099b549b64a80d139dc28e38544ab5997e0429580dfcbfd9aafc4cbe7fe615112822ac57706a89e88e503328ccad6f967
 
 CREATE TABLE public.schema_migration (
 	version VARCHAR(48) NOT NULL,
@@ -71,6 +71,7 @@ CREATE TABLE public.hydra_client (
 	device_authorization_grant_access_token_lifespan INT8 NULL,
 	device_authorization_grant_refresh_token_lifespan INT8 NULL,
 	rotated_secrets JSONB NULL,
+	id_token_signed_response_alg VARCHAR(32) NOT NULL DEFAULT '':::STRING,
 	CONSTRAINT hydra_client_pkey PRIMARY KEY (id ASC, nid ASC),
 	UNIQUE INDEX hydra_client_id_key (id ASC, nid ASC),
 	UNIQUE INDEX hydra_client_pk_key (pk ASC)

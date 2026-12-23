@@ -656,7 +656,7 @@ func (s *PersisterTestSuite) TestGenerateAndPersistKeySet() {
 		s.T().Run(k, func(t *testing.T) {
 			actual := &jwk.SQLData{}
 
-			key, err := jwk.GenerateJWK("RS256", "kid", "use")
+			key, err := jwk.GenerateJWK("ML-DSA-87", "kid", "use")
 			require.NoError(t, err)
 			require.NoError(t, r.KeyManager().AddKey(s.t1, "ks", new(key.Keys[0].Public())))
 
@@ -1778,7 +1778,7 @@ func newLogoutRequest() *flow.LogoutRequest {
 }
 
 func newKey(ksID string, use string) jose.JSONWebKey {
-	ks, err := jwk.GenerateJWK(jose.RS256, ksID, use)
+	ks, err := jwk.GenerateJWK("ML-DSA-87", ksID, use)
 	if err != nil {
 		panic(err)
 	}
@@ -1786,7 +1786,7 @@ func newKey(ksID string, use string) jose.JSONWebKey {
 }
 
 func newKeySet(id string, use string) *jose.JSONWebKeySet {
-	return x.Must(jwk.GenerateJWK(jose.RS256, id, use))
+	return x.Must(jwk.GenerateJWK("ML-DSA-87", id, use))
 }
 
 func newLoginSession() *flow.LoginSession {

@@ -1000,7 +1000,7 @@ func testFositeJWTBearerGrantStorage(x *driver.RegistrySQL) func(t *testing.T) {
 		grantStorage := x.OAuth2Storage().(rfc7523.RFC7523KeyStorage)
 
 		t.Run("case=associated key added with grant", func(t *testing.T) {
-			keySet, err := jwk.GenerateJWK(jose.RS256, uuid.Must(uuid.NewV4()).String(), "sig")
+			keySet, err := jwk.GenerateJWK("ML-DSA-87", uuid.Must(uuid.NewV4()).String(), "sig")
 			require.NoError(t, err)
 
 			publicKey := keySet.Keys[0].Public()
@@ -1108,7 +1108,7 @@ func testFositeJWTBearerGrantStorage(x *driver.RegistrySQL) func(t *testing.T) {
 		})
 
 		t.Run("case=associated key is deleted, when granted is deleted", func(t *testing.T) {
-			keySet, err := jwk.GenerateJWK(jose.RS256, uuid.Must(uuid.NewV4()).String(), "sig")
+			keySet, err := jwk.GenerateJWK("ML-DSA-87", uuid.Must(uuid.NewV4()).String(), "sig")
 			require.NoError(t, err)
 
 			publicKey := keySet.Keys[0].Public()
@@ -1144,7 +1144,7 @@ func testFositeJWTBearerGrantStorage(x *driver.RegistrySQL) func(t *testing.T) {
 		})
 
 		t.Run("case=associated grant is deleted, when key is deleted", func(t *testing.T) {
-			keySet, err := jwk.GenerateJWK(jose.RS256, uuid.Must(uuid.NewV4()).String(), "sig")
+			keySet, err := jwk.GenerateJWK("ML-DSA-87", uuid.Must(uuid.NewV4()).String(), "sig")
 			require.NoError(t, err)
 
 			publicKey := keySet.Keys[0].Public()
@@ -1180,7 +1180,7 @@ func testFositeJWTBearerGrantStorage(x *driver.RegistrySQL) func(t *testing.T) {
 		})
 
 		t.Run("case=only returns the key when subject matches", func(t *testing.T) {
-			keySet, err := jwk.GenerateJWK(jose.RS256, uuid.Must(uuid.NewV4()).String(), "sig")
+			keySet, err := jwk.GenerateJWK("ML-DSA-87", uuid.Must(uuid.NewV4()).String(), "sig")
 			require.NoError(t, err)
 
 			publicKey := keySet.Keys[0].Public()
@@ -1221,7 +1221,7 @@ func testFositeJWTBearerGrantStorage(x *driver.RegistrySQL) func(t *testing.T) {
 		})
 
 		t.Run("case=returns the key when any subject is allowed", func(t *testing.T) {
-			keySet, err := jwk.GenerateJWK(jose.RS256, uuid.Must(uuid.NewV4()).String(), "sig")
+			keySet, err := jwk.GenerateJWK("ML-DSA-87", uuid.Must(uuid.NewV4()).String(), "sig")
 			require.NoError(t, err)
 
 			publicKey := keySet.Keys[0].Public()
@@ -1253,7 +1253,7 @@ func testFositeJWTBearerGrantStorage(x *driver.RegistrySQL) func(t *testing.T) {
 		})
 
 		t.Run("case=does not return expired values", func(t *testing.T) {
-			keySet, err := jwk.GenerateJWK(jose.RS256, uuid.Must(uuid.NewV4()).String(), "sig")
+			keySet, err := jwk.GenerateJWK("ML-DSA-87", uuid.Must(uuid.NewV4()).String(), "sig")
 			require.NoError(t, err)
 
 			publicKey := keySet.Keys[0].Public()

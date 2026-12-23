@@ -139,6 +139,7 @@ func (s *DefaultJWKSFetcherStrategy) Resolve(ctx context.Context, location strin
 		}
 
 		_ = s.cache.SetWithTTL(cacheKey, &set, 1, s.ttl)
+		s.cache.Wait()
 		return &set, nil
 	}
 

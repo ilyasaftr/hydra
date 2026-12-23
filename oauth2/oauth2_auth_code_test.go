@@ -9,7 +9,6 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"math/rand"
@@ -1803,24 +1802,18 @@ func assertCreateVerifiableCredential(t *testing.T, reg *driver.RegistrySQL, non
 
 func claimsFromVCResponse(t *testing.T, reg *driver.RegistrySQL, vc *hydraoauth2.VerifiableCredentialResponse) (*jwt.Token, *hydraoauth2.VerifableCredentialClaims) {
 	ctx := context.Background()
-	token, err := jwt.ParseWithClaims(vc.Credential, new(hydraoauth2.VerifableCredentialClaims), func(token *jwt.Token) (interface{}, error) {
-		kid, found := token.Header["kid"]
-		if !found {
-			return nil, errors.New("missing kid header")
-		}
-		openIDKey, err := reg.OpenIDJWTSigner().GetPublicKeyID(ctx)
-		if err != nil {
-			return nil, err
-		}
-		if kid != openIDKey {
-			return nil, errors.New("invalid kid header")
-		}
-
-		return x.Must(reg.OpenIDJWTSigner().GetPublicKey(ctx)).Key, nil
-	})
+	// go-jose, not golang-jwt: credentials are signed ML-DSA-87.
+	obj, err := jose.ParseSigned(vc.Credential, []jose.SignatureAlgorithm{jose.MLDSA87})
 	require.NoError(t, err)
-
-	return token, token.Claims.(*hydraoauth2.VerifableCredentialClaims)
+	require.Len(t, obj.Signatures, 1)
+	openIDKey, err := reg.OpenIDJWTSigner().GetPublicKeyID(ctx)
+	require.NoError(t, err)
+	require.Equal(t, openIDKey, obj.Signatures[0].Header.KeyID)
+	payload, err := obj.Verify(x.Must(reg.OpenIDJWTSigner().GetPublicKey(ctx)).Key)
+	require.NoError(t, err)
+	claims := new(hydraoauth2.VerifableCredentialClaims)
+	require.NoError(t, json.Unmarshal(payload, claims))
+	return nil, claims
 }
 
 func assertClaimsContainPublicKey(t *testing.T, claims *hydraoauth2.VerifableCredentialClaims, pubKeyJWK *jose.JSONWebKey) {

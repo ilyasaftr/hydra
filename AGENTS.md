@@ -13,8 +13,8 @@ signatures only, never encryption/hash/MAC.
 - Signatures: ML-DSA-87 pure preferred. Klawu both-ends surfaces (ID tokens,
   DPoP, internal JWT/mTLS, Talos, audit/invoice, CLI device): ML-DSA-87 only.
   User/third-party surfaces: 87 first, standard fallback (passkeys ES256/RS256;
-  social RS256 AAL1 + step-up, no Apple; Web Bot Auth Ed25519/44 accepted, 87
-  preferred).
+  social RS256 AAL1 + step-up, no Apple; Web Bot Auth ML-DSA-87 preferred, Ed25519 standard
+  fallback only; ML-DSA-44/65 acceptance removed (middle tier)).
 - Key establishment: ML-KEM-1024 preferred internal (SecP384r1MLKEM1024
   transitional); public edge X25519MLKEM768 hybrid fallback.
 - Encryption/AEAD: AES-256-GCM. Hash/HMAC/KDF: SHA-512 default, SHA-384 where

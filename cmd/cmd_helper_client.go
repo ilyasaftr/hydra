@@ -58,6 +58,7 @@ func clientFromFlags(cmd *cobra.Command) (hydra.OAuth2Client, error) {
 		RequestUris:                       flagx.MustGetStringSlice(cmd, flagClientRequestURI),
 		ResponseTypes:                     flagx.MustGetStringSlice(cmd, flagClientResponseType),
 		Scope:                             new(strings.Join(flagx.MustGetStringSlice(cmd, flagClientScope), " ")),
+		DpopBoundAccessTokensRequired:     new(flagx.MustGetBool(cmd, flagClientDPoPBoundAccessTokensRequired)),
 		SkipConsent:                       new(flagx.MustGetBool(cmd, flagClientSkipConsent)),
 		SkipLogoutConsent:                 new(flagx.MustGetBool(cmd, flagClientLogoutSkipConsent)),
 		SectorIdentifierUri:               new(flagx.MustGetString(cmd, flagClientSectorIdentifierURI)),
@@ -105,6 +106,7 @@ func clientPatchFromFlags(cmd *cobra.Command) []hydra.JsonPatch {
 		{flagClientResponseType, "/response_types", strSlice},
 		{flagClientScope, "/scope", func(flag string) any { return strings.Join(flagx.MustGetStringSlice(cmd, flag), " ") }},
 		{flagClientSectorIdentifierURI, "/sector_identifier_uri", str},
+		{flagClientDPoPBoundAccessTokensRequired, "/dpop_bound_access_tokens_required", boolean},
 		{flagClientSkipConsent, "/skip_consent", boolean},
 		{flagClientLogoutSkipConsent, "/skip_logout_consent", boolean},
 		{flagClientSubjectType, "/subject_type", str},
@@ -150,6 +152,7 @@ func registerClientFlags(flags *pflag.FlagSet) {
 	flags.String(flagClientSecret, "", "Provide the client's secret.")
 	flags.String(flagClientName, "", "The client's name.")
 	flags.StringSlice(flagClientPostLogoutCallback, []string{}, "List of allowed URLs to be redirected to after a logout.")
+	flags.Bool(flagClientDPoPBoundAccessTokensRequired, false, "Boolean flag specifying whether every access token issued to this client must be DPoP-bound (RFC 9449). If omitted, the default value is false.")
 	flags.Bool(flagClientSkipConsent, false, "Boolean flag specifying whether to skip the consent screen for this client. If omitted, the default value is false.")
 	flags.Bool(flagClientLogoutSkipConsent, false, "Boolean flag specifying whether to skip the logout consent screen for this client. If omitted, the default value is false.")
 	flags.String(flagClientAccessTokenStrategy, "", "The strategy used to generate access tokens. Valid options are `opaque` and `jwt`.")

@@ -11,6 +11,7 @@
     "client_secret_expires_at": 0,
     "client_uri": "",
     "contacts": [],
+    "dpop_bound_access_tokens_required": false,
     "grant_types": [
       "implicit",
       "refresh_token",

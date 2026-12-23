@@ -39,6 +39,7 @@ const (
 	flagClientResponseType                      = "response-type"
 	flagClientScope                             = "scope"
 	flagClientSectorIdentifierURI               = "sector-identifier-uri"
+	flagClientDPoPBoundAccessTokensRequired     = "dpop-bound-access-tokens-required"
 	flagClientSkipConsent                       = "skip-consent"
 	flagClientLogoutSkipConsent                 = "skip-logout-consent"
 	flagClientSubjectType                       = "subject-type"

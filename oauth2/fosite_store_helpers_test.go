@@ -1045,14 +1045,14 @@ func testFositeJWTBearerGrantStorage(x *driver.RegistrySQL) func(t *testing.T) {
 		})
 
 		t.Run("case=only associated key returns", func(t *testing.T) {
-			keySetToNotReturn, err := jwk.GenerateJWK(jose.ES256, uuid.Must(uuid.NewV4()).String(), "sig")
+			keySetToNotReturn, err := jwk.GenerateJWK(jose.MLDSA87, uuid.Must(uuid.NewV4()).String(), "sig")
 			require.NoError(t, err)
 			require.NoError(t, keyManager.AddKeySet(context.Background(), uuid.Must(uuid.NewV4()).String(), keySetToNotReturn), "adding a random key should not fail")
 
 			issuer := uuid.Must(uuid.NewV4()).String()
 			subject := "maria+" + uuid.Must(uuid.NewV4()).String() + "@example.com"
 
-			keySet1ToReturn, err := jwk.GenerateJWK(jose.ES256, uuid.Must(uuid.NewV4()).String(), "sig")
+			keySet1ToReturn, err := jwk.GenerateJWK(jose.MLDSA87, uuid.Must(uuid.NewV4()).String(), "sig")
 			require.NoError(t, err)
 			require.NoError(t, grantManager.CreateGrant(t.Context(), trust.Grant{
 				ID:              uuid.Must(uuid.NewV4()),
@@ -1065,7 +1065,7 @@ func testFositeJWTBearerGrantStorage(x *driver.RegistrySQL) func(t *testing.T) {
 				ExpiresAt:       time.Now().UTC().Round(time.Second).AddDate(1, 0, 0),
 			}, keySet1ToReturn.Keys[0].Public()))
 
-			keySet2ToReturn, err := jwk.GenerateJWK(jose.ES256, uuid.Must(uuid.NewV4()).String(), "sig")
+			keySet2ToReturn, err := jwk.GenerateJWK(jose.MLDSA87, uuid.Must(uuid.NewV4()).String(), "sig")
 			require.NoError(t, err)
 			require.NoError(t, grantManager.CreateGrant(ctx, trust.Grant{
 				ID:              uuid.Must(uuid.NewV4()),

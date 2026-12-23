@@ -50,10 +50,11 @@ func createTestClient(prefix string) hydra.OAuth2Client {
 		SubjectType:               new("public"),
 		Metadata:                  map[string]interface{}{"foo": "bar"},
 		// because these values are not nullable in the SQL schema, we have to set them not nil
-		AllowedCorsOrigins: []string{},
-		Audience:           []string{},
-		Jwks:               &hydra.JsonWebKeySet{},
-		SkipConsent:        new(false),
+		AllowedCorsOrigins:            []string{},
+		Audience:                      []string{},
+		Jwks:                          &hydra.JsonWebKeySet{},
+		SkipConsent:                   new(false),
+		DpopBoundAccessTokensRequired: new(false),
 	}
 }
 

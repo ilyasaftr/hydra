@@ -5,6 +5,7 @@ package config
 
 import (
 	"context"
+	"crypto/hkdf"
 	"crypto/sha512"
 	"fmt"
 	"math"
@@ -805,7 +806,11 @@ func (p *DefaultProvider) GetPaginationEncryptionKeys(ctx context.Context) [][32
 
 	hashed := make([][32]byte, len(secrets))
 	for i := range secrets {
-		hashed[i] = sha512.Sum512_256([]byte(secrets[i]))
+		derived, err := hkdf.Key(sha512.New, []byte(secrets[i]), nil, "hydra/pagination-token/aes-256-gcm/v1", 32)
+		if err != nil {
+			continue
+		}
+		copy(hashed[i][:], derived)
 	}
 	return hashed
 }

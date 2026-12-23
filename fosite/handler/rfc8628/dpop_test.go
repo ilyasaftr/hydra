@@ -7,7 +7,7 @@ import (
 	"context"
 	"crypto"
 	"crypto/mldsa"
-	"crypto/sha256"
+	"crypto/sha512"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
@@ -35,9 +35,9 @@ type dpopKey struct {
 
 func newDPoPKey(t *testing.T) *dpopKey {
 	t.Helper()
-	priv, err := mldsa.GenerateKey(mldsa.MLDSA44())
+	priv, err := mldsa.GenerateKey(mldsa.MLDSA87())
 	require.NoError(t, err)
-	tp, err := (&jose.JSONWebKey{Key: priv.PublicKey(), Algorithm: string(jose.MLDSA44)}).Thumbprint(crypto.SHA256)
+	tp, err := (&jose.JSONWebKey{Key: priv.PublicKey(), Algorithm: string(jose.MLDSA87)}).Thumbprint(crypto.SHA512)
 	require.NoError(t, err)
 	return &dpopKey{priv: priv, jkt: base64.RawURLEncoding.EncodeToString(tp)}
 }
@@ -45,10 +45,10 @@ func newDPoPKey(t *testing.T) *dpopKey {
 var proofCounter int
 
 // proof mints a DPoP proof for htu. mutate may adjust claims before signing;
-// deviceCode, when non-empty, is hashed into c_s256.
+// deviceCode, when non-empty, is hashed into c_s512.
 func (k *dpopKey) proof(t *testing.T, htu, deviceCode string, mutate func(map[string]interface{})) string {
 	t.Helper()
-	return k.proofWithJWK(t, htu, deviceCode, jose.JSONWebKey{Key: k.priv.PublicKey(), Algorithm: string(jose.MLDSA44), Use: "sig"}, mutate)
+	return k.proofWithJWK(t, htu, deviceCode, jose.JSONWebKey{Key: k.priv.PublicKey(), Algorithm: string(jose.MLDSA87), Use: "sig"}, mutate)
 }
 
 // cliProof mints a proof shaped like klawu-cli sends: the embedded AKP
@@ -58,7 +58,7 @@ func (k *dpopKey) proof(t *testing.T, htu, deviceCode string, mutate func(map[st
 func (k *dpopKey) cliProof(t *testing.T, htu, deviceCode string, mutate func(map[string]interface{})) string {
 	t.Helper()
 	return k.proofWithJWK(t, htu, deviceCode,
-		jose.JSONWebKey{Key: k.priv.PublicKey(), Algorithm: string(jose.MLDSA44), Use: "sig"},
+		jose.JSONWebKey{Key: k.priv.PublicKey(), Algorithm: string(jose.MLDSA87), Use: "sig"},
 		func(claims map[string]interface{}) {
 			iat := claims["iat"].(int64)
 			claims["nbf"] = iat
@@ -79,8 +79,8 @@ func (k *dpopKey) proofWithJWK(t *testing.T, htu, deviceCode string, jwk interfa
 		"iat": time.Now().UTC().Unix(),
 	}
 	if deviceCode != "" {
-		sum := sha256.Sum256([]byte(deviceCode))
-		claims["c_s256"] = base64.RawURLEncoding.EncodeToString(sum[:])
+		sum := sha512.Sum512([]byte(deviceCode))
+		claims["c_s512"] = base64.RawURLEncoding.EncodeToString(sum[:])
 	}
 	if mutate != nil {
 		mutate(claims)
@@ -88,7 +88,7 @@ func (k *dpopKey) proofWithJWK(t *testing.T, htu, deviceCode string, jwk interfa
 	payload, err := json.Marshal(claims)
 	require.NoError(t, err)
 	signer, err := jose.NewSigner(
-		jose.SigningKey{Algorithm: jose.MLDSA44, Key: k.priv},
+		jose.SigningKey{Algorithm: jose.MLDSA87, Key: k.priv},
 		(&jose.SignerOptions{}).WithType("dpop+jwt").
 			WithHeader("jwk", jwk),
 	)
@@ -223,7 +223,7 @@ func TestDPoPIssuance(t *testing.T) {
 	t.Run("opt-in binding is persisted in the stored form", func(t *testing.T) {
 		store := storage.NewMemoryStore()
 		resp, err := issueDeviceCode(t, store, dpopTestConfig(), "any-client",
-			url.Values{"dpop_jkt": {key.jkt}, "client_secret": {"must-not-persist"}})
+			url.Values{"dpop_jkt": {key.jkt}, "dpop_jkt_method": {"S512"}, "client_secret": {"must-not-persist"}})
 		require.NoError(t, err)
 		ar := setDeviceState(t, store, resp.GetDeviceCode(), fosite.UserCodeUnused)
 		assert.Equal(t, key.jkt, ar.GetRequestForm().Get("dpop_jkt"))
@@ -241,10 +241,10 @@ func TestDPoPIssuance(t *testing.T) {
 		store := storage.NewMemoryStore()
 		proof := key.proof(t, testIssuer+"/oauth2/device/auth", "", nil)
 		_, err := issueDeviceCode(t, store, dpopTestConfig("klawu-cli"), "klawu-cli",
-			url.Values{"dpop_jkt": {key.jkt}}, proof)
+			url.Values{"dpop_jkt": {key.jkt}, "dpop_jkt_method": {"S512"}}, proof)
 		require.NoError(t, err)
 		_, err = issueDeviceCode(t, store, dpopTestConfig("klawu-cli"), "klawu-cli",
-			url.Values{"dpop_jkt": {key.jkt}}, proof)
+			url.Values{"dpop_jkt": {key.jkt}, "dpop_jkt_method": {"S512"}}, proof)
 		require.ErrorIs(t, err, fosite.ErrInvalidDPoPProof)
 	})
 
@@ -252,7 +252,7 @@ func TestDPoPIssuance(t *testing.T) {
 		store := storage.NewMemoryStore()
 		proof := other.proof(t, testIssuer+"/oauth2/device/auth", "", nil)
 		_, err := issueDeviceCode(t, store, dpopTestConfig(), "any-client",
-			url.Values{"dpop_jkt": {key.jkt}}, proof)
+			url.Values{"dpop_jkt": {key.jkt}, "dpop_jkt_method": {"S512"}}, proof)
 		require.ErrorIs(t, err, fosite.ErrInvalidDPoPProof)
 		assert.Empty(t, store.DeviceAuths)
 	})
@@ -273,7 +273,7 @@ func TestDPoPPolling(t *testing.T) {
 	setup := func(t *testing.T, state fosite.UserCodeState) (*storage.MemoryStore, string) {
 		t.Helper()
 		store := storage.NewMemoryStore()
-		resp, err := issueDeviceCode(t, store, cfg, "klawu-cli", url.Values{"dpop_jkt": {key.jkt}})
+		resp, err := issueDeviceCode(t, store, cfg, "klawu-cli", url.Values{"dpop_jkt": {key.jkt}, "dpop_jkt_method": {"S512"}})
 		require.NoError(t, err)
 		setDeviceState(t, store, resp.GetDeviceCode(), state)
 		return store, resp.GetDeviceCode()
@@ -320,7 +320,7 @@ func TestDPoPPolling(t *testing.T) {
 		require.NoError(t, err, "right key still succeeds after wrong-key poll")
 	})
 
-	t.Run("bad c_s256, htu, iat and htm are retryable invalid_dpop_proof", func(t *testing.T) {
+	t.Run("bad c_s512, htu, iat and htm are retryable invalid_dpop_proof", func(t *testing.T) {
 		store, code := setup(t, fosite.UserCodeUnused)
 		bad := []string{
 			key.proof(t, testIssuer+"/oauth2/token", "some-other-code", nil),
@@ -414,7 +414,7 @@ func TestDPoPCLIProofShape(t *testing.T) {
 	setup := func(t *testing.T) (*storage.MemoryStore, string) {
 		t.Helper()
 		store := storage.NewMemoryStore()
-		resp, err := issueDeviceCode(t, store, cfg, "klawu-cli", url.Values{"dpop_jkt": {key.jkt}})
+		resp, err := issueDeviceCode(t, store, cfg, "klawu-cli", url.Values{"dpop_jkt": {key.jkt}, "dpop_jkt_method": {"S512"}})
 		require.NoError(t, err)
 		setDeviceState(t, store, resp.GetDeviceCode(), fosite.UserCodeUnused)
 		return store, resp.GetDeviceCode()
@@ -430,10 +430,10 @@ func TestDPoPCLIProofShape(t *testing.T) {
 			JWK map[string]string `json:"jwk"`
 		}
 		require.NoError(t, json.Unmarshal(headerJSON, &header))
-		assert.Equal(t, "ML-DSA-44", header.JWK["alg"])
+		assert.Equal(t, "ML-DSA-87", header.JWK["alg"])
 		assert.Equal(t, "sig", header.JWK["use"])
 		resp, err := issueDeviceCode(t, store, cfg, "klawu-cli",
-			url.Values{"dpop_jkt": {key.jkt}}, proof)
+			url.Values{"dpop_jkt": {key.jkt}, "dpop_jkt_method": {"S512"}}, proof)
 		require.NoError(t, err)
 		code := resp.GetDeviceCode()
 
@@ -461,7 +461,7 @@ func TestDPoPCLIProofShape(t *testing.T) {
 		for _, jwk := range []map[string]interface{}{
 			{"kty": "AKP", "pub": pub, "alg": "RS256", "use": "sig"},
 			{"kty": "AKP", "pub": pub, "alg": "ML-DSA-65", "use": "sig"},
-			{"kty": "AKP", "pub": pub, "alg": "ML-DSA-44", "use": "enc"},
+			{"kty": "AKP", "pub": pub, "alg": "ML-DSA-87", "use": "enc"},
 			{"kty": "EC", "crv": "P-256", "x": pub[:43], "y": pub[:43], "alg": "ES256", "use": "sig"},
 		} {
 			proof := key.proofWithJWK(t, testIssuer+"/oauth2/token", code, jwk, withExpNBF)
@@ -473,7 +473,7 @@ func TestDPoPCLIProofShape(t *testing.T) {
 		proof := key.proofWithJWK(t, testIssuer+"/oauth2/device/auth", "",
 			map[string]interface{}{"kty": "AKP", "pub": pub, "alg": "RS256", "use": "sig"}, withExpNBF)
 		_, err := issueDeviceCode(t, issuanceStore, cfg, "klawu-cli",
-			url.Values{"dpop_jkt": {key.jkt}}, proof)
+			url.Values{"dpop_jkt": {key.jkt}, "dpop_jkt_method": {"S512"}}, proof)
 		require.ErrorIs(t, err, fosite.ErrInvalidDPoPProof)
 		assert.Empty(t, issuanceStore.DeviceAuths)
 	})
@@ -483,7 +483,7 @@ func TestDPoPCLIProofShape(t *testing.T) {
 		base := map[string]interface{}{
 			"kty": "AKP",
 			"pub": base64.RawURLEncoding.EncodeToString(key.priv.PublicKey().Bytes()),
-			"alg": "ML-DSA-44", "use": "sig",
+			"alg": "ML-DSA-87", "use": "sig",
 		}
 		for name, value := range map[string]string{
 			"priv": base64.RawURLEncoding.EncodeToString(key.priv.Bytes()),

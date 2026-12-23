@@ -115,35 +115,10 @@ func (m *KeyManager) GenerateAndPersistKeySet(ctx context.Context, set, kid, alg
 		return nil, err
 	}
 
-	switch alg {
-	case "RS256":
-		key, err := m.GenerateRSAKeyPairWithAttributes(publicAttrSet, privateAttrSet, 4096)
-		if err != nil {
-			return nil, err
-		}
-		return createKeySet(key, kid, alg, use)
-	case "ES256":
-		key, err := m.GenerateECDSAKeyPairWithAttributes(publicAttrSet, privateAttrSet, elliptic.P256())
-		if err != nil {
-			return nil, err
-		}
-		return createKeySet(key, kid, alg, use)
-	case "ES512":
-		key, err := m.GenerateECDSAKeyPairWithAttributes(publicAttrSet, privateAttrSet, elliptic.P521())
-		if err != nil {
-			return nil, err
-		}
-		return createKeySet(key, kid, alg, use)
-
-	// NOTE:
-	//	- HS256, HS512 not supported. Makes sense only if shared HSM is used between Hydra and authenticating client.
-	//	- EdDSA not supported. As of now PKCS#11 v2.4 doesn't support EdDSA keys using curve Ed25519. However,
-	//	  PKCS#11 3.0 (https://docs.oasis-open.org/pkcs11/pkcs11-curr/v3.0/pkcs11-curr-v3.0.html)
-	//	  contains support for EdDSA.
-
-	default:
-		return nil, errors.WithStack(jwk.ErrUnsupportedKeyAlgorithm)
-	}
+	// PKCS#11 has no ML-DSA-87 mechanism in this build, so HSM key
+	// generation fails closed instead of minting classical keys.
+	_ = alg
+	return nil, errors.WithStack(jwk.ErrUnsupportedKeyAlgorithm)
 }
 
 func (m *KeyManager) GetKey(ctx context.Context, set, kid string) (_ *jose.JSONWebKeySet, err error) {
@@ -285,24 +260,8 @@ func (m *KeyManager) getKeySetAttributes(ctx context.Context, key crypto11.Signe
 		kid = ckaId.Value
 	}
 
-	var alg string
-	switch k := key.Public().(type) {
-	case *rsa.PublicKey:
-		alg = "RS256"
-		if k.N.BitLen() < 4096 && !m.c.IsDevelopmentMode(ctx) {
-			return "", "", "", errors.WithStack(jwk.ErrMinimalRsaKeyLength)
-		}
-	case *ecdsa.PublicKey:
-		if k.Curve == elliptic.P521() {
-			alg = "ES512"
-		} else if k.Curve == elliptic.P256() {
-			alg = "ES256"
-		} else {
-			return "", "", "", errors.WithStack(jwk.ErrUnsupportedEllipticCurve)
-		}
-	default:
-		return "", "", "", errors.WithStack(jwk.ErrUnsupportedKeyAlgorithm)
-	}
+	// Only ML-DSA-87 keys are usable; classical HSM keys fail closed.
+	return "", "", "", errors.WithStack(jwk.ErrUnsupportedKeyAlgorithm)
 
 	use := "sig"
 	ckaDecrypt, _ := m.GetAttribute(key, crypto11.CkaDecrypt)

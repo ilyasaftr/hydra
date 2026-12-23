@@ -46,6 +46,10 @@ type JsonWebKey struct {
 	// The \"x5c\" (X.509 certificate chain) parameter contains a chain of one or more PKIX certificates [RFC5280].  The certificate chain is represented as a JSON array of certificate value strings.  Each string in the array is a base64-encoded (Section 4 of [RFC4648] -- not base64url-encoded) DER [ITU.X690.1994] PKIX certificate value. The PKIX certificate containing the key value MUST be the first certificate.
 	X5c []string `json:"x5c,omitempty"`
 	Y   *string  `json:"y,omitempty"`
+	// AKP (ML-DSA-87) public key material, base64url-encoded.
+	Pub *string `json:"pub,omitempty"`
+	// AKP (ML-DSA-87) private key material, base64url-encoded. Only present in admin API responses that include private keys.
+	Priv *string `json:"priv,omitempty"`
 }
 
 type _JsonWebKey JsonWebKey
@@ -670,6 +674,12 @@ func (o JsonWebKey) ToMap() (map[string]interface{}, error) {
 	}
 	if !IsNil(o.Y) {
 		toSerialize["y"] = o.Y
+	}
+	if !IsNil(o.Pub) {
+		toSerialize["pub"] = o.Pub
+	}
+	if !IsNil(o.Priv) {
+		toSerialize["priv"] = o.Priv
 	}
 	return toSerialize, nil
 }

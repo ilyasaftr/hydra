@@ -30,15 +30,15 @@ func TestHash(t *testing.T) {
 		strategy Signer
 	}{
 		{
-			d: "RS256",
+			d: "ML-DSA-87",
 			strategy: &DefaultSigner{GetPrivateKey: func(_ context.Context) (interface{}, error) {
-				return gen.MustRSAKey(), nil
+				return gen.MustMLDSA87Key(), nil
 			}},
 		},
 		{
-			d: "ES256",
+			d: "ML-DSA-87 (second key)",
 			strategy: &DefaultSigner{GetPrivateKey: func(_ context.Context) (interface{}, error) {
-				return gen.MustES256Key(), nil
+				return gen.MustMLDSA87Key(), nil
 			}},
 		},
 	} {
@@ -79,7 +79,7 @@ func TestAssign(t *testing.T) {
 }
 
 func TestGenerateJWT(t *testing.T) {
-	var key interface{} = gen.MustRSAKey()
+	var key interface{} = gen.MustMLDSA87Key()
 	for k, tc := range []struct {
 		d        string
 		strategy Signer
@@ -93,11 +93,11 @@ func TestGenerateJWT(t *testing.T) {
 				},
 			},
 			resetKey: func(strategy Signer) {
-				key = gen.MustRSAKey()
+				key = gen.MustMLDSA87Key()
 			},
 		},
 		{
-			d: "ES256JWTStrategy",
+			d: "MLDSA87JWTStrategy",
 			strategy: &DefaultSigner{
 				GetPrivateKey: func(_ context.Context) (interface{}, error) {
 					return key, nil
@@ -106,20 +106,20 @@ func TestGenerateJWT(t *testing.T) {
 			resetKey: func(strategy Signer) {
 				key = &jose.JSONWebKey{
 					KeyID:     "test-id",
-					Key:       gen.MustES521Key(),
-					Algorithm: "ES512",
+					Key:       gen.MustMLDSA87Key(),
+					Algorithm: "ML-DSA-87",
 				}
 			},
 		},
 		{
-			d: "ES256JWTStrategy",
+			d: "MLDSA87JWTStrategy",
 			strategy: &DefaultSigner{
 				GetPrivateKey: func(_ context.Context) (interface{}, error) {
 					return key, nil
 				},
 			},
 			resetKey: func(strategy Signer) {
-				key = gen.MustES256Key()
+				key = gen.MustMLDSA87Key()
 			},
 		},
 	} {
@@ -187,17 +187,17 @@ func TestValidateSignatureRejectsJWT(t *testing.T) {
 		strategy Signer
 	}{
 		{
-			d: "RS256",
+			d: "ML-DSA-87",
 			strategy: &DefaultSigner{GetPrivateKey: func(_ context.Context) (interface{}, error) {
-				return gen.MustRSAKey(), nil
+				return gen.MustMLDSA87Key(), nil
 			},
 			},
 		},
 		{
-			d: "ES256",
+			d: "ML-DSA-87 (second key)",
 			strategy: &DefaultSigner{
 				GetPrivateKey: func(_ context.Context) (interface{}, error) {
-					return gen.MustES256Key(), nil
+					return gen.MustMLDSA87Key(), nil
 				},
 			},
 		},

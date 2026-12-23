@@ -5,9 +5,6 @@ package jwk
 
 import (
 	"context"
-	"crypto/ecdsa"
-	"crypto/ed25519"
-	"crypto/rsa"
 	"crypto/x509"
 	"encoding/pem"
 	"testing"
@@ -101,21 +98,9 @@ func GetOrGenerateKeyForAlgorithm(ctx context.Context, r InternalRegistry, set, 
 }
 
 func GetOrGenerateKeys(ctx context.Context, r InternalRegistry, set, alg string) (private *jose.JSONWebKey, err error) {
-	keys, err := r.KeyManager().GetKeySet(ctx, set)
-	if err == nil {
-		if privKey, findErr := FindPrivateKey(keys); findErr == nil {
-			return privKey, nil
-		}
-	} else if !errors.Is(err, x.ErrNotFound) {
-		return nil, err
-	}
-
-	keys, err = getOrGenerateKeySet(ctx, r, set, "", alg, "sig")
-	if err != nil {
-		return nil, err
-	}
-
-	return FindPrivateKey(keys)
+	// Only a private key of the requested algorithm is returned;
+	// a stale classical key in the set never signs.
+	return GetOrGenerateKeyForAlgorithm(ctx, r, set, alg)
 }
 
 // getOrGenerateKeySet returns the key set, generating and persisting a new key
@@ -252,22 +237,9 @@ func ExcludeOpaquePrivateKeys(set *jose.JSONWebKeySet) *jose.JSONWebKeySet {
 }
 
 func PEMBlockForKey(key interface{}) (*pem.Block, error) {
-	switch k := key.(type) {
-	case *rsa.PrivateKey:
-		return &pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(k)}, nil
-	case *ecdsa.PrivateKey:
-		b, err := x509.MarshalECPrivateKey(k)
-		if err != nil {
-			return nil, errors.WithStack(err)
-		}
-		return &pem.Block{Type: "EC PRIVATE KEY", Bytes: b}, nil
-	case ed25519.PrivateKey:
-		b, err := x509.MarshalPKCS8PrivateKey(k)
-		if err != nil {
-			return nil, errors.WithStack(err)
-		}
-		return &pem.Block{Type: "PRIVATE KEY", Bytes: b}, nil
-	default:
-		return nil, errors.New("Invalid key type")
+	b, err := x509.MarshalPKCS8PrivateKey(key)
+	if err != nil {
+		return nil, errors.WithStack(err)
 	}
+	return &pem.Block{Type: "PRIVATE KEY", Bytes: b}, nil
 }

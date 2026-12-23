@@ -63,7 +63,7 @@ func newTestClient() *client.Client {
 		PolicyURI:                         "https://example.com/policy",
 		PostLogoutRedirectURIs:            sqlxx.StringSliceJSONFormat{"https://example.com/logged-out"},
 		RedirectURIs:                      sqlxx.StringSliceJSONFormat{"https://example.com/callback"},
-		RequestObjectSigningAlgorithm:     "RS256",
+		RequestObjectSigningAlgorithm:     "ML-DSA-87",
 		RequestURIs:                       sqlxx.StringSliceJSONFormat{"https://example.com/request-object"},
 		ResponseTypes:                     sqlxx.StringSliceJSONFormat{"code"},
 		Scope:                             "openid offline_access",
@@ -73,9 +73,9 @@ func newTestClient() *client.Client {
 		SubjectType:                       "public",
 		TokenEndpointAuthMethod:           "client_secret_basic",
 		TermsOfServiceURI:                 "https://example.com/tos",
-		// The validator normalizes an empty value to "none" on every update, so
-		// set it here to keep before/after comparisons exact.
-		UserinfoSignedResponseAlg: "none",
+		// The validator normalizes an empty value to ML-DSA-87 on every
+		// update, so set it here to keep before/after comparisons exact.
+		UserinfoSignedResponseAlg: "ML-DSA-87",
 	}
 }
 
@@ -217,8 +217,8 @@ func TestUpdateClientOnlyUpdatesProvidedFlags(t *testing.T) {
 		},
 		{
 			flag:   "request-object-signing-alg",
-			args:   []string{"--request-object-signing-alg", "ES256"},
-			expect: func(c *client.Client) { c.RequestObjectSigningAlgorithm = "ES256" },
+			args:   []string{"--request-object-signing-alg", "ML-DSA-87"},
+			expect: func(c *client.Client) { c.RequestObjectSigningAlgorithm = "ML-DSA-87" },
 		},
 		{
 			flag: "request-uri",

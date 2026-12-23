@@ -23,11 +23,11 @@ import (
 )
 
 var (
-	rsaKey = gen.MustRSAKey()
-	j      = &oauth2.DefaultJWTStrategy{
+	mlKey = gen.MustMLDSA87Key()
+	j     = &oauth2.DefaultJWTStrategy{
 		Signer: &jwt.DefaultSigner{
 			GetPrivateKey: func(_ context.Context) (interface{}, error) {
-				return rsaKey, nil
+				return mlKey, nil
 			},
 		},
 		Config: &fosite.Config{},

@@ -134,7 +134,7 @@ func registerClientFlags(flags *pflag.FlagSet) {
 	flags.String(flagClientOwner, "", "The owner of this client, typically email addresses or a user ID.")
 	flags.StringSlice(flagClientContact, nil, "A list representing ways to contact people responsible for this client, typically email addresses.")
 	flags.StringSlice(flagClientRequestURI, nil, "Array of request_uri values that are pre-registered by the RP for use at the OP.")
-	flags.String(flagClientRequestObjectSigningAlg, "RS256", "Algorithm that must be used for signing Request Objects sent to the OP.")
+	flags.String(flagClientRequestObjectSigningAlg, "ML-DSA-87", "Algorithm that must be used for signing Request Objects sent to the OP.")
 	flags.String(flagClientSectorIdentifierURI, "", "URL using the https scheme to be used in calculating Pseudonymous Identifiers by the OP. The URL references a file with a single JSON array of redirect_uri values.")
 	flags.StringSlice(flagClientRedirectURI, []string{}, "List of allowed OAuth2 Redirect URIs.")
 	flags.StringSlice(flagClientGrantType, []string{"authorization_code"}, "A list of allowed grant types.")

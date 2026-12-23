@@ -16,7 +16,7 @@
     "subject_type": "public",
     "token_endpoint_auth_method": "client_secret_basic",
     "tos_uri": "",
-    "userinfo_signed_response_alg": "none"
+    "userinfo_signed_response_alg": "ML-DSA-87"
   },
   {
     "allowed_cors_origins": [],
@@ -35,6 +35,6 @@
     "subject_type": "public",
     "token_endpoint_auth_method": "client_secret_basic",
     "tos_uri": "",
-    "userinfo_signed_response_alg": "none"
+    "userinfo_signed_response_alg": "ML-DSA-87"
   }
 ]

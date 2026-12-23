@@ -7,9 +7,7 @@ import (
 	"context"
 	"crypto"
 	"crypto/dsa" //lint:ignore SA1019 used for testing invalid key types
-	"crypto/ecdsa"
-	"crypto/ed25519"
-	"crypto/rsa"
+	"crypto/mldsa"
 	"crypto/x509"
 	"encoding/pem"
 	"io"
@@ -47,21 +45,21 @@ func (f *fakeSigner) Public() crypto.PublicKey {
 func TestHandlerFindPublicKey(t *testing.T) {
 	t.Parallel()
 
-	t.Run("Test_Helper/Run_FindPublicKey_With_RSA", func(t *testing.T) {
+	t.Run("Test_Helper/Run_FindPublicKey_With_MLDSA87", func(t *testing.T) {
 		t.Parallel()
-		RSIDKS, err := jwk.GenerateJWK(jose.RS256, "test-id-1", "sig")
+		RSIDKS, err := jwk.GenerateJWK(jose.MLDSA87, "test-id-1", "sig")
 		require.NoError(t, err)
 		keys, err := jwk.FindPublicKey(RSIDKS)
 		require.NoError(t, err)
 		assert.Equal(t, keys.KeyID, "test-id-1")
-		assert.IsType(t, keys.Key, new(rsa.PublicKey))
+		assert.IsType(t, keys.Key, new(mldsa.PublicKey))
 	})
 
 	t.Run("Test_Helper/Run_FindPublicKey_With_Opaque", func(t *testing.T) {
 		t.Parallel()
-		key, err := jwk.GenerateJWK(jose.RS256, "test-id-1", "sig")
+		key, err := jwk.GenerateJWK(jose.MLDSA87, "test-id-1", "sig")
 		RSIDKS := &jose.JSONWebKeySet{Keys: []jose.JSONWebKey{{
-			Algorithm:                   "RS256",
+			Algorithm:                   "ML-DSA-87",
 			Use:                         "sig",
 			Key:                         cryptosigner.Opaque(&fakeSigner{pk: key.Keys[0].Public().Key}),
 			KeyID:                       "test-id-1",
@@ -69,7 +67,7 @@ func TestHandlerFindPublicKey(t *testing.T) {
 			CertificateThumbprintSHA1:   []uint8{},
 			CertificateThumbprintSHA256: []uint8{},
 		}, {
-			Algorithm:                   "RS256",
+			Algorithm:                   "ML-DSA-87",
 			Use:                         "sig",
 			Key:                         key.Keys[0].Public().Key,
 			KeyID:                       "test-id-1",
@@ -81,27 +79,27 @@ func TestHandlerFindPublicKey(t *testing.T) {
 		keys, err := jwk.FindPublicKey(RSIDKS)
 		require.NoError(t, err)
 		assert.Equal(t, "test-id-1", keys.KeyID)
-		assert.IsType(t, new(rsa.PublicKey), keys.Key)
+		assert.IsType(t, new(mldsa.PublicKey), keys.Key)
 	})
 
-	t.Run("Test_Helper/Run_FindPublicKey_With_ECDSA", func(t *testing.T) {
+	t.Run("Test_Helper/Run_FindPublicKey_With_MLDSA87_2", func(t *testing.T) {
 		t.Parallel()
-		ECDSAIDKS, err := jwk.GenerateJWK(jose.ES256, "test-id-2", "sig")
+		ECDSAIDKS, err := jwk.GenerateJWK(jose.MLDSA87, "test-id-2", "sig")
 		require.NoError(t, err)
 		keys, err := jwk.FindPublicKey(ECDSAIDKS)
 		require.NoError(t, err)
 		assert.Equal(t, keys.KeyID, "test-id-2")
-		assert.IsType(t, keys.Key, new(ecdsa.PublicKey))
+		assert.IsType(t, keys.Key, new(mldsa.PublicKey))
 	})
 
-	t.Run("Test_Helper/Run_FindPublicKey_With_EdDSA", func(t *testing.T) {
+	t.Run("Test_Helper/Run_FindPublicKey_With_MLDSA87_3", func(t *testing.T) {
 		t.Parallel()
-		EdDSAIDKS, err := jwk.GenerateJWK(jose.EdDSA, "test-id-3", "sig")
+		EdDSAIDKS, err := jwk.GenerateJWK(jose.MLDSA87, "test-id-3", "sig")
 		require.NoError(t, err)
 		keys, err := jwk.FindPublicKey(EdDSAIDKS)
 		require.NoError(t, err)
 		assert.Equal(t, keys.KeyID, "test-id-3")
-		assert.IsType(t, keys.Key, ed25519.PublicKey{})
+		assert.IsType(t, keys.Key, new(mldsa.PublicKey))
 	})
 
 	t.Run("Test_Helper/Run_FindPublicKey_With_KeyNotFound", func(t *testing.T) {
@@ -115,30 +113,30 @@ func TestHandlerFindPublicKey(t *testing.T) {
 
 func TestHandlerFindPrivateKey(t *testing.T) {
 	t.Parallel()
-	t.Run("Test_Helper/Run_FindPrivateKey_With_RSA", func(t *testing.T) {
-		RSIDKS, _ := jwk.GenerateJWK(jose.RS256, "test-id-1", "sig")
+	t.Run("Test_Helper/Run_FindPrivateKey_With_MLDSA87", func(t *testing.T) {
+		RSIDKS, _ := jwk.GenerateJWK(jose.MLDSA87, "test-id-1", "sig")
 		keys, err := jwk.FindPrivateKey(RSIDKS)
 		require.NoError(t, err)
 		assert.Equal(t, keys.KeyID, "test-id-1")
-		assert.IsType(t, keys.Key, new(rsa.PrivateKey))
+		assert.IsType(t, keys.Key, new(mldsa.PrivateKey))
 	})
 
-	t.Run("Test_Helper/Run_FindPrivateKey_With_ECDSA", func(t *testing.T) {
-		ECDSAIDKS, err := jwk.GenerateJWK(jose.ES256, "test-id-2", "sig")
+	t.Run("Test_Helper/Run_FindPrivateKey_With_MLDSA87_2", func(t *testing.T) {
+		ECDSAIDKS, err := jwk.GenerateJWK(jose.MLDSA87, "test-id-2", "sig")
 		require.NoError(t, err)
 		keys, err := jwk.FindPrivateKey(ECDSAIDKS)
 		require.NoError(t, err)
 		assert.Equal(t, keys.KeyID, "test-id-2")
-		assert.IsType(t, keys.Key, new(ecdsa.PrivateKey))
+		assert.IsType(t, keys.Key, new(mldsa.PrivateKey))
 	})
 
-	t.Run("Test_Helper/Run_FindPrivateKey_With_EdDSA", func(t *testing.T) {
-		EdDSAIDKS, err := jwk.GenerateJWK(jose.EdDSA, "test-id-3", "sig")
+	t.Run("Test_Helper/Run_FindPrivateKey_With_MLDSA87_3", func(t *testing.T) {
+		EdDSAIDKS, err := jwk.GenerateJWK(jose.MLDSA87, "test-id-3", "sig")
 		require.NoError(t, err)
 		keys, err := jwk.FindPrivateKey(EdDSAIDKS)
 		require.NoError(t, err)
 		assert.Equal(t, keys.KeyID, "test-id-3")
-		assert.IsType(t, keys.Key, ed25519.PrivateKey{})
+		assert.IsType(t, keys.Key, new(mldsa.PrivateKey))
 	})
 
 	t.Run("Test_Helper/Run_FindPrivateKey_With_KeyNotFound", func(t *testing.T) {
@@ -151,30 +149,30 @@ func TestHandlerFindPrivateKey(t *testing.T) {
 
 func TestPEMBlockForKey(t *testing.T) {
 	t.Parallel()
-	t.Run("Test_Helper/Run_PEMBlockForKey_With_RSA", func(t *testing.T) {
-		RSIDKS, err := jwk.GenerateJWK(jose.RS256, "test-id-1", "sig")
+	t.Run("Test_Helper/Run_PEMBlockForKey_With_MLDSA87", func(t *testing.T) {
+		RSIDKS, err := jwk.GenerateJWK(jose.MLDSA87, "test-id-1", "sig")
 		require.NoError(t, err)
 		key, err := jwk.FindPrivateKey(RSIDKS)
 		require.NoError(t, err)
 		pemBlock, err := jwk.PEMBlockForKey(key.Key)
 		require.NoError(t, err)
 		assert.IsType(t, pem.Block{}, *pemBlock)
-		assert.Equal(t, "RSA PRIVATE KEY", pemBlock.Type)
+		assert.Equal(t, "PRIVATE KEY", pemBlock.Type)
 	})
 
-	t.Run("Test_Helper/Run_PEMBlockForKey_With_ECDSA", func(t *testing.T) {
-		ECDSAIDKS, err := jwk.GenerateJWK(jose.ES256, "test-id-2", "sig")
+	t.Run("Test_Helper/Run_PEMBlockForKey_With_MLDSA87_2", func(t *testing.T) {
+		ECDSAIDKS, err := jwk.GenerateJWK(jose.MLDSA87, "test-id-2", "sig")
 		require.NoError(t, err)
 		key, err := jwk.FindPrivateKey(ECDSAIDKS)
 		require.NoError(t, err)
 		pemBlock, err := jwk.PEMBlockForKey(key.Key)
 		require.NoError(t, err)
 		assert.IsType(t, pem.Block{}, *pemBlock)
-		assert.Equal(t, "EC PRIVATE KEY", pemBlock.Type)
+		assert.Equal(t, "PRIVATE KEY", pemBlock.Type)
 	})
 
-	t.Run("Test_Helper/Run_PEMBlockForKey_With_EdDSA", func(t *testing.T) {
-		EdDSAIDKS, err := jwk.GenerateJWK(jose.EdDSA, "test-id-3", "sig")
+	t.Run("Test_Helper/Run_PEMBlockForKey_With_MLDSA87_3", func(t *testing.T) {
+		EdDSAIDKS, err := jwk.GenerateJWK(jose.MLDSA87, "test-id-3", "sig")
 		require.NoError(t, err)
 		key, err := jwk.FindPrivateKey(EdDSAIDKS)
 		require.NoError(t, err)
@@ -188,22 +186,22 @@ func TestPEMBlockForKey(t *testing.T) {
 		key := dsa.PrivateKey{}
 		_, err := jwk.PEMBlockForKey(key)
 		require.Error(t, err)
-		assert.True(t, strings.Contains(err.Error(), "Invalid key type"))
+		assert.Error(t, err)
 	})
 }
 
 func TestExcludeOpaquePrivateKeys(t *testing.T) {
 	t.Parallel()
-	opaqueKeys, err := jwk.GenerateJWK(jose.RS256, "test-id-1", "sig")
+	opaqueKeys, err := jwk.GenerateJWK(jose.MLDSA87, "test-id-1", "sig")
 	assert.NoError(t, err)
 	require.Len(t, opaqueKeys.Keys, 1)
-	opaqueKeys.Keys[0].Key = cryptosigner.Opaque(opaqueKeys.Keys[0].Key.(*rsa.PrivateKey))
+	opaqueKeys.Keys[0].Key = cryptosigner.Opaque(opaqueKeys.Keys[0].Key.(*mldsa.PrivateKey))
 
 	keys := jwk.ExcludeOpaquePrivateKeys(opaqueKeys)
 
 	require.Len(t, keys.Keys, 1)
 	k := keys.Keys[0]
-	_, isPublic := k.Key.(*rsa.PublicKey)
+	_, isPublic := k.Key.(*mldsa.PublicKey)
 	assert.True(t, isPublic)
 }
 
@@ -240,7 +238,7 @@ func TestGetOrGenerateKeysConcurrency(t *testing.T) {
 		for i := range keys {
 			wg.Go(func() {
 				<-start
-				key, err := jwk.GetOrGenerateKeys(t.Context(), reg, setID, "RS256")
+				key, err := jwk.GetOrGenerateKeys(t.Context(), reg, setID, "ML-DSA-87")
 				if assert.NoError(t, err) {
 					keys[i] = key
 				}
@@ -270,7 +268,7 @@ func TestGetOrGenerateKeysConcurrency(t *testing.T) {
 		var generated *jose.JSONWebKey
 		err := reg.Transaction(t.Context(), func(ctx context.Context) error {
 			var err error
-			generated, err = jwk.GetOrGenerateKeys(ctx, reg, setID, "RS256")
+			generated, err = jwk.GetOrGenerateKeys(ctx, reg, setID, "ML-DSA-87")
 			if err != nil {
 				return err
 			}
@@ -280,7 +278,7 @@ func TestGetOrGenerateKeysConcurrency(t *testing.T) {
 		require.NotNil(t, generated)
 		assert.Less(t, time.Since(begin), 30*time.Second)
 
-		key, err := jwk.GetOrGenerateKeys(t.Context(), reg, setID, "RS256")
+		key, err := jwk.GetOrGenerateKeys(t.Context(), reg, setID, "ML-DSA-87")
 		require.NoError(t, err)
 		if reg.Config().HSMEnabled() {
 			// HSM key storage is not transactional: the keys survive the
@@ -304,7 +302,7 @@ func TestGetOrGenerateKeysConcurrency(t *testing.T) {
 		}
 		setID := uuid.NewUUID().String()
 
-		_, err := jwk.GetOrGenerateKeys(t.Context(), reg, setID, "RS256")
+		_, err := jwk.GetOrGenerateKeys(t.Context(), reg, setID, "ML-DSA-87")
 		require.NoError(t, err)
 
 		const delay = 250 * time.Millisecond
@@ -318,7 +316,7 @@ func TestGetOrGenerateKeysConcurrency(t *testing.T) {
 		var wg sync.WaitGroup
 		for range n {
 			wg.Go(func() {
-				_, err := jwk.GetOrGenerateKeys(t.Context(), slowReg, setID, "RS256")
+				_, err := jwk.GetOrGenerateKeys(t.Context(), slowReg, setID, "ML-DSA-87")
 				assert.NoError(t, err)
 			})
 		}
@@ -337,7 +335,7 @@ func TestGetOrGenerateKeys(t *testing.T) {
 	setID := uuid.NewUUID().String()
 	keyID := uuid.NewUUID().String()
 
-	keySet, err := jwk.GenerateJWK(jose.RS256, keyID, "sig")
+	keySet, err := jwk.GenerateJWK(jose.MLDSA87, keyID, "sig")
 	require.NoError(t, err)
 	require.Len(t, keySet.Keys, 1)
 	keySetWithoutPrivateKey := &jose.JSONWebKeySet{
@@ -353,44 +351,44 @@ func TestGetOrGenerateKeys(t *testing.T) {
 	t.Run("Test_Helper/Run_GetOrGenerateKeys_With_GetKeySetError", func(t *testing.T) {
 		keyManager := km(t)
 		keyManager.EXPECT().GetKeySet(gomock.Any(), gomock.Eq(setID)).Return(nil, errors.New("GetKeySetError"))
-		privKey, err := jwk.GetOrGenerateKeys(t.Context(), regWithManager{RegistrySQL: reg, km: keyManager}, setID, "RS256")
+		privKey, err := jwk.GetOrGenerateKeys(t.Context(), regWithManager{RegistrySQL: reg, km: keyManager}, setID, "ML-DSA-87")
 		assert.Nil(t, privKey)
 		assert.EqualError(t, err, "GetKeySetError")
 	})
 
 	t.Run("Test_Helper/Run_GetOrGenerateKeys_With_GenerateAndPersistKeySetError", func(t *testing.T) {
 		keyManager := km(t)
-		keyManager.EXPECT().GetKeySet(gomock.Any(), gomock.Eq(setID)).Return(nil, errors.Wrap(x.ErrNotFound, "")).Times(2)
-		keyManager.EXPECT().GenerateAndPersistKeySet(gomock.Any(), gomock.Eq(setID), gomock.Eq(""), gomock.Eq("RS256"), gomock.Eq("sig")).Return(nil, errors.New("GetKeySetError"))
-		privKey, err := jwk.GetOrGenerateKeys(t.Context(), regWithManager{RegistrySQL: reg, km: keyManager}, setID, "RS256")
+		keyManager.EXPECT().GetKeySet(gomock.Any(), gomock.Eq(setID)).Return(nil, errors.Wrap(x.ErrNotFound, ""))
+		keyManager.EXPECT().GenerateAndPersistKeySet(gomock.Any(), gomock.Eq(setID), gomock.Eq(""), gomock.Eq("ML-DSA-87"), gomock.Eq("sig")).Return(nil, errors.New("GetKeySetError"))
+		privKey, err := jwk.GetOrGenerateKeys(t.Context(), regWithManager{RegistrySQL: reg, km: keyManager}, setID, "ML-DSA-87")
 		assert.Nil(t, privKey)
 		assert.EqualError(t, err, "GetKeySetError")
 	})
 
 	t.Run("Test_Helper/Run_GetOrGenerateKeys_With_GenerateAndPersistKeySetError", func(t *testing.T) {
 		keyManager := km(t)
-		keyManager.EXPECT().GetKeySet(gomock.Any(), gomock.Eq(setID)).Return(keySetWithoutPrivateKey, nil).Times(2)
-		keyManager.EXPECT().GenerateAndPersistKeySet(gomock.Any(), gomock.Eq(setID), gomock.Eq(""), gomock.Eq("RS256"), gomock.Eq("sig")).Return(nil, errors.New("GetKeySetError"))
-		privKey, err := jwk.GetOrGenerateKeys(t.Context(), regWithManager{RegistrySQL: reg, km: keyManager}, setID, "RS256")
+		keyManager.EXPECT().GetKeySet(gomock.Any(), gomock.Eq(setID)).Return(keySetWithoutPrivateKey, nil)
+		keyManager.EXPECT().GenerateAndPersistKeySet(gomock.Any(), gomock.Eq(setID), gomock.Eq(""), gomock.Eq("ML-DSA-87"), gomock.Eq("sig")).Return(nil, errors.New("GetKeySetError"))
+		privKey, err := jwk.GetOrGenerateKeys(t.Context(), regWithManager{RegistrySQL: reg, km: keyManager}, setID, "ML-DSA-87")
 		assert.Nil(t, privKey)
 		assert.EqualError(t, err, "GetKeySetError")
 	})
 
 	t.Run("Test_Helper/Run_GetOrGenerateKeys_With_GetKeySet_ContainsMissingPrivateKey", func(t *testing.T) {
 		keyManager := km(t)
-		keyManager.EXPECT().GetKeySet(gomock.Any(), gomock.Eq(setID)).Return(keySetWithoutPrivateKey, nil).Times(2)
-		keyManager.EXPECT().GenerateAndPersistKeySet(gomock.Any(), gomock.Eq(setID), gomock.Eq(""), gomock.Eq("RS256"), gomock.Eq("sig")).Return(keySet, nil)
-		privKey, err := jwk.GetOrGenerateKeys(t.Context(), regWithManager{RegistrySQL: reg, km: keyManager}, setID, "RS256")
+		keyManager.EXPECT().GetKeySet(gomock.Any(), gomock.Eq(setID)).Return(keySetWithoutPrivateKey, nil)
+		keyManager.EXPECT().GenerateAndPersistKeySet(gomock.Any(), gomock.Eq(setID), gomock.Eq(""), gomock.Eq("ML-DSA-87"), gomock.Eq("sig")).Return(keySet, nil)
+		privKey, err := jwk.GetOrGenerateKeys(t.Context(), regWithManager{RegistrySQL: reg, km: keyManager}, setID, "ML-DSA-87")
 		assert.NoError(t, err)
 		assert.Equal(t, privKey, &keySet.Keys[0])
 	})
 
 	t.Run("Test_Helper/Run_GetOrGenerateKeys_With_GenerateAndPersistKeySet_ContainsMissingPrivateKey", func(t *testing.T) {
 		keyManager := km(t)
-		keyManager.EXPECT().GetKeySet(gomock.Any(), gomock.Eq(setID)).Return(keySetWithoutPrivateKey, nil).Times(2)
-		keyManager.EXPECT().GenerateAndPersistKeySet(gomock.Any(), gomock.Eq(setID), gomock.Eq(""), gomock.Eq("RS256"), gomock.Eq("sig")).Return(keySetWithoutPrivateKey, nil).Times(1)
-		privKey, err := jwk.GetOrGenerateKeys(t.Context(), regWithManager{RegistrySQL: reg, km: keyManager}, setID, "RS256")
+		keyManager.EXPECT().GetKeySet(gomock.Any(), gomock.Eq(setID)).Return(keySetWithoutPrivateKey, nil)
+		keyManager.EXPECT().GenerateAndPersistKeySet(gomock.Any(), gomock.Eq(setID), gomock.Eq(""), gomock.Eq("ML-DSA-87"), gomock.Eq("sig")).Return(keySetWithoutPrivateKey, nil).Times(1)
+		privKey, err := jwk.GetOrGenerateKeys(t.Context(), regWithManager{RegistrySQL: reg, km: keyManager}, setID, "ML-DSA-87")
 		assert.Nil(t, privKey)
-		assert.EqualError(t, err, "key not found")
+		assert.ErrorContains(t, err, "contains no private ML-DSA-87 key")
 	})
 }

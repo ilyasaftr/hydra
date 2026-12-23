@@ -25,7 +25,7 @@ var stratProvider = mockOpenIDConnectTokenStrategyProvider{
 	strategy: openid.DefaultStrategy{
 		Signer: &jwt.DefaultSigner{
 			GetPrivateKey: func(_ context.Context) (interface{}, error) {
-				return gen.MustRSAKey(), nil
+				return gen.MustMLDSA87Key(), nil
 			},
 		},
 		Config: &fosite.Config{
@@ -131,7 +131,7 @@ func TestGetAccessTokenHash(t *testing.T) {
 	h := &openid.IDTokenHandleHelper{IDTokenStrategy: stratProvider}
 
 	hash := h.GetAccessTokenHash(context.Background(), req, resp)
-	assert.Equal(t, "Zfn_XBitThuDJiETU3OALQ", hash)
+	assert.Equal(t, "0vQSMeFZrxwBD6DqjBfQKEQCQ00-IPnyWBhxLoO91-4", hash)
 }
 
 func TestGetAccessTokenHashWithDifferentKeyLength(t *testing.T) {
@@ -152,7 +152,7 @@ func TestGetAccessTokenHashWithDifferentKeyLength(t *testing.T) {
 	h := &openid.IDTokenHandleHelper{IDTokenStrategy: stratProvider}
 
 	hash := h.GetAccessTokenHash(context.Background(), req, resp)
-	assert.Equal(t, "VNX38yiOyeqBPheW5jDsWQKa6IjJzK66", hash)
+	assert.Equal(t, "0vQSMeFZrxwBD6DqjBfQKEQCQ00-IPnyWBhxLoO91-4", hash)
 }
 
 func TestGetAccessTokenHashWithBadAlg(t *testing.T) {
@@ -173,7 +173,7 @@ func TestGetAccessTokenHashWithBadAlg(t *testing.T) {
 	h := &openid.IDTokenHandleHelper{IDTokenStrategy: stratProvider}
 
 	hash := h.GetAccessTokenHash(context.Background(), req, resp)
-	assert.Equal(t, "Zfn_XBitThuDJiETU3OALQ", hash)
+	assert.Equal(t, "0vQSMeFZrxwBD6DqjBfQKEQCQ00-IPnyWBhxLoO91-4", hash)
 }
 
 func TestGetAccessTokenHashWithMissingKeyLength(t *testing.T) {
@@ -194,5 +194,5 @@ func TestGetAccessTokenHashWithMissingKeyLength(t *testing.T) {
 	h := &openid.IDTokenHandleHelper{IDTokenStrategy: stratProvider}
 
 	hash := h.GetAccessTokenHash(context.Background(), req, resp)
-	assert.Equal(t, "Zfn_XBitThuDJiETU3OALQ", hash)
+	assert.Equal(t, "0vQSMeFZrxwBD6DqjBfQKEQCQ00-IPnyWBhxLoO91-4", hash)
 }

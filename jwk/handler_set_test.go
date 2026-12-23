@@ -29,7 +29,7 @@ func TestHandlerGetKeySetReportsSetPerKey(t *testing.T) {
 	ts := httptest.NewServer(router)
 	t.Cleanup(ts.Close)
 
-	set, err := jwk.GenerateJWK(jose.RS256, "test-kid-1", "sig")
+	set, err := jwk.GenerateJWK(jose.MLDSA87, "test-kid-1", "sig")
 	require.NoError(t, err)
 	require.NoError(t, reg.KeyManager().AddKeySet(context.Background(), "my-set", set))
 

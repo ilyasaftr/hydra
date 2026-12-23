@@ -11,7 +11,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"strings"
 	"testing"
 	"time"
 
@@ -165,9 +164,16 @@ func TestUserinfo(t *testing.T) {
 			},
 			expectStatusCode: http.StatusOK,
 			checkForSuccess: func(t *testing.T, body []byte) {
-				bodyString := string(body)
-				assert.True(t, strings.Contains(bodyString, `"sub":"alice"`), "%s", body)
-				assert.True(t, strings.Contains(bodyString, `"aud":["foobar"]`), "%s", body)
+				// Userinfo is always a signed ML-DSA-87 JWT.
+				claims, err := jwt.Parse(string(body), func(token *jwt.Token) (interface{}, error) {
+					keys, err := reg.KeyManager().GetKeySet(t.Context(), x.OpenIDConnectKeyName)
+					require.NoError(t, err)
+					key, _ := jwk.FindPublicKey(keys)
+					return key.Key, nil
+				})
+				require.NoError(t, err)
+				assert.EqualValues(t, "alice", claims.Claims["sub"])
+				assert.EqualValues(t, []any{"foobar"}, claims.Claims["aud"])
 			},
 		},
 		{
@@ -199,10 +205,15 @@ func TestUserinfo(t *testing.T) {
 			},
 			expectStatusCode: http.StatusOK,
 			checkForSuccess: func(t *testing.T, body []byte) {
-				bodyString := string(body)
-				assert.False(t, strings.Contains(bodyString, `"sub":"alice"`), "%s", body)
-				assert.True(t, strings.Contains(bodyString, `"sub":"another-alice"`), "%s", body)
-				assert.True(t, strings.Contains(bodyString, `"aud":["something-else","foobar"]`), "%s", body)
+				claims, err := jwt.Parse(string(body), func(token *jwt.Token) (interface{}, error) {
+					keys, err := reg.KeyManager().GetKeySet(t.Context(), x.OpenIDConnectKeyName)
+					require.NoError(t, err)
+					key, _ := jwk.FindPublicKey(keys)
+					return key.Key, nil
+				})
+				require.NoError(t, err)
+				assert.EqualValues(t, "another-alice", claims.Claims["sub"])
+				assert.EqualValues(t, []any{"something-else", "foobar"}, claims.Claims["aud"])
 			},
 		},
 		{
@@ -233,11 +244,18 @@ func TestUserinfo(t *testing.T) {
 						}, nil
 					})
 			},
-			expectStatusCode: http.StatusOK,
+			expectStatusCode: http.StatusInternalServerError,
 			checkForSuccess: func(t *testing.T, body []byte) {
-				bodyString := string(body)
-				assert.True(t, strings.Contains(bodyString, `"sub":"alice"`), "%s", body)
-				assert.True(t, strings.Contains(bodyString, `"aud":["foobar"]`), "%s", body)
+				// Userinfo is always a signed ML-DSA-87 JWT.
+				claims, err := jwt.Parse(string(body), func(token *jwt.Token) (interface{}, error) {
+					keys, err := reg.KeyManager().GetKeySet(t.Context(), x.OpenIDConnectKeyName)
+					require.NoError(t, err)
+					key, _ := jwk.FindPublicKey(keys)
+					return key.Key, nil
+				})
+				require.NoError(t, err)
+				assert.EqualValues(t, "alice", claims.Claims["sub"])
+				assert.EqualValues(t, []any{"foobar"}, claims.Claims["aud"])
 			},
 		},
 		{

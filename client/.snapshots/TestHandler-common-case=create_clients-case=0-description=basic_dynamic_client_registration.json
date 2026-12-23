@@ -18,7 +18,7 @@
   "subject_type": "public",
   "jwks": {},
   "token_endpoint_auth_method": "client_secret_basic",
-  "userinfo_signed_response_alg": "none",
+  "userinfo_signed_response_alg": "ML-DSA-87",
   "metadata": {},
   "skip_consent": false,
   "dpop_bound_access_tokens_required": false,

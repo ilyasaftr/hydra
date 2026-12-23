@@ -5,14 +5,15 @@ package server
 
 import (
 	"context"
-	"crypto/sha1" // #nosec G505 - This is required for certificate chains alongside sha256
-	"crypto/sha256"
+	"crypto/rand"
+	"crypto/rsa"
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/pem"
 	"sync"
 
 	"github.com/go-jose/go-jose/v4"
+	"github.com/gofrs/uuid"
 
 	"github.com/ory/hydra/v2/driver"
 	"github.com/ory/hydra/v2/jwk"
@@ -26,11 +27,6 @@ const (
 
 func AttachCertificate(priv *jose.JSONWebKey, cert *x509.Certificate) {
 	priv.Certificates = []*x509.Certificate{cert}
-	sig256 := sha256.Sum256(cert.Raw)
-	// #nosec G401 - This is required for certificate chains alongside sha256
-	sig1 := sha1.Sum(cert.Raw)
-	priv.CertificateThumbprintSHA256 = sig256[:]
-	priv.CertificateThumbprintSHA1 = sig1[:]
 }
 
 var lock sync.Mutex
@@ -52,8 +48,11 @@ func GetOrCreateTLSCertificate(ctx context.Context, d *driver.RegistrySQL, tlsCo
 
 	d.Logger().Infof("No certificate found for %s, generating a self-signed certificate.", ifaceName)
 
-	// no certificates configured: self-sign a new cert
-	priv, err := jwk.GetOrGenerateKeys(ctx, d, TlsKeyName, "RS256")
+	// No certificates configured: self-sign a new cert. This is the
+	// public-edge TLS fallback (guidelines exception 1): browsers
+	// cannot verify ML-DSA certificates, so the self-signed edge
+	// certificate stays RSA; it never signs tokens.
+	priv, err := getOrGenerateTLSKey(ctx, d)
 	if err != nil {
 		d.Logger().WithError(err).Fatal("Unable to fetch or generate HTTPS TLS key pair")
 		return nil // in case Fatal is hooked
@@ -100,4 +99,35 @@ func GetOrCreateTLSCertificate(ctx context.Context, d *driver.RegistrySQL, tlsCo
 	return func(chi *tls.ClientHelloInfo) (*tls.Certificate, error) {
 		return &ct, nil
 	}
+}
+
+// getOrGenerateTLSKey returns the persisted edge-TLS key, generating
+// an RSA-4096 key on first use. This key only terminates TLS for
+// browsers (exception 1); token signing keys are ML-DSA-87 only and
+// are generated through the JWK manager, which rejects RSA.
+func getOrGenerateTLSKey(ctx context.Context, d *driver.RegistrySQL) (*jose.JSONWebKey, error) {
+	if keys, err := d.KeyManager().GetKeySet(ctx, TlsKeyName); err == nil {
+		for i := range keys.Keys {
+			if !keys.Keys[i].IsPublic() {
+				if _, ok := keys.Keys[i].Key.(*rsa.PrivateKey); ok {
+					return &keys.Keys[i], nil
+				}
+			}
+		}
+	}
+	key, err := rsa.GenerateKey(rand.Reader, 4096)
+	if err != nil {
+		return nil, err
+	}
+	priv := &jose.JSONWebKey{
+		Key:          key,
+		KeyID:        uuid.Must(uuid.NewV4()).String(),
+		Algorithm:    "RS256",
+		Use:          "sig",
+		Certificates: []*x509.Certificate{},
+	}
+	if err := d.KeyManager().AddKey(ctx, TlsKeyName, priv); err != nil {
+		return nil, err
+	}
+	return priv, nil
 }

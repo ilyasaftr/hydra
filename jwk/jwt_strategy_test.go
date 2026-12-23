@@ -19,7 +19,7 @@ import (
 )
 
 func TestJWTStrategy(t *testing.T) {
-	for _, alg := range []string{"RS256", "ES256", "ES512"} {
+	for _, alg := range []string{"ML-DSA-87"} {
 		t.Run("case="+alg, func(t *testing.T) {
 			reg := testhelpers.NewRegistryMemory(t)
 			m := reg.KeyManager()

@@ -46,7 +46,7 @@ func createTestClient(prefix string) hydra.OAuth2Client {
 		RedirectUris:              []string{"https://" + prefix + "redirect-url", "https://" + prefix + "redirect-uri"},
 		ClientSecretExpiresAt:     new(int64(0)),
 		TokenEndpointAuthMethod:   new("client_secret_basic"),
-		UserinfoSignedResponseAlg: new("none"),
+		UserinfoSignedResponseAlg: new("ML-DSA-87"),
 		SubjectType:               new("public"),
 		Metadata:                  map[string]interface{}{"foo": "bar"},
 		// because these values are not nullable in the SQL schema, we have to set them not nil

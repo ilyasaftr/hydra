@@ -122,8 +122,8 @@ ttl:
 oauth2:
   expose_internal_errors: true
   hashers:
-    bcrypt:
-      cost: 20
+    pbkdf2:
+      iterations: 210000
   device_authorization:
     token_polling_interval: 2h
     user_code:

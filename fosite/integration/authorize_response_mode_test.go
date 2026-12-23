@@ -40,8 +40,8 @@ func TestAuthorizeResponseModes(t *testing.T) {
 	}
 	f := compose.ComposeAllEnabled(&fosite.Config{
 		UseLegacyErrorFormat: true,
-		GlobalSecret:         []byte("some-secret-thats-random-some-secret-thats-random-"),
-	}, fositeStore, gen.MustRSAKey())
+		GlobalSecret:         []byte("some-secret-thats-random-some-secret-thats-random-some-secret-0123456789"),
+	}, fositeStore, gen.MustMLDSA87Key())
 	ts := mockServer(t, f, session)
 	defer ts.Close()
 

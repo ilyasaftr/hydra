@@ -15,8 +15,8 @@ func encryptionKey(ctx context.Context, d Dependencies, keySize int) ([]byte, er
 	}
 
 	key := keys[0]
-	if len(key) != keySize {
-		return nil, fmt.Errorf("key must be exactly %d bytes long, got %d bytes", keySize, len(key))
+	if len(key) < keySize {
+		return nil, fmt.Errorf("secret must be at least %d bytes long, got %d bytes", keySize, len(key))
 	}
 
 	return key, nil

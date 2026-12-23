@@ -88,7 +88,7 @@ type OpenIDConnectClient interface {
 	// GetIDTokenSignedResponseAlg returns the JWS alg the client
 	// advertised for ID tokens in its id_token_signed_response_alg
 	// metadata, or "" when it advertised nothing (the configured
-	// default, RS256 per OpenID Connect Dynamic Client
+	// default, ML-DSA-87
 	// Registration, then applies). This is the relying-party
 	// readiness gate: a client is only issued ID tokens signed
 	// with an algorithm it declared support for.
@@ -199,7 +199,7 @@ func (c *DefaultOpenIDConnectClient) GetJSONWebKeys() *jose.JSONWebKeySet {
 
 func (c *DefaultOpenIDConnectClient) GetTokenEndpointAuthSigningAlgorithm() string {
 	if c.TokenEndpointAuthSigningAlgorithm == "" {
-		return "RS256"
+		return "ML-DSA-87"
 	} else {
 		return c.TokenEndpointAuthSigningAlgorithm
 	}

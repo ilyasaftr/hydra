@@ -26,6 +26,7 @@ ENV CGO_ENABLED=0
 # advisories this build already contains the fix for. Released binaries come from
 # GoReleaser, which records the version through driver/config.Version, so nothing
 # depends on the stamp.
+ENV GOFIPS140=v1.26.0
 RUN GOOS=${TARGETOS:-linux} GOARCH=${TARGETARCH} go build -buildvcs=false -trimpath -ldflags="-s -w -extldflags=-static" -o /usr/bin/hydra
 
 #########################

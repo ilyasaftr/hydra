@@ -5,7 +5,6 @@ package driver
 
 import (
 	"context"
-	"crypto/sha256"
 	"fmt"
 	"io/fs"
 	"net/http"
@@ -65,7 +64,7 @@ type RegistrySQL struct {
 	ctxer                       contextx.Contextualizer
 	hh                          *healthx.Handler
 	kc                          *aead.AESGCM
-	flowc                       *aead.XChaCha20Poly1305
+	flowc                       *aead.AESGCM
 	cos                         consent.Strategy
 	writer                      herodot.Writer
 	hsm                         hsm.Context
@@ -421,45 +420,30 @@ func (m *RegistrySQL) KeyCipher() *aead.AESGCM {
 	return m.kc
 }
 
-func (m *RegistrySQL) FlowCipher() *aead.XChaCha20Poly1305 {
+func (m *RegistrySQL) FlowCipher() *aead.AESGCM {
 	if m.flowc == nil {
-		m.flowc = aead.NewXChaCha20Poly1305(m.Config())
+		m.flowc = aead.NewAESGCM(m.Config())
 	}
 	return m.flowc
 }
 
 func (m *RegistrySQL) CookieStore(ctx context.Context) (sessions.Store, error) {
-	var keys [][]byte
 	secrets, err := m.conf.GetCookieSecrets(ctx)
 	if err != nil {
 		return nil, err
 	}
-
-	for _, k := range secrets {
-		encrypt := sha256.Sum256(k)
-		keys = append(keys, k, encrypt[:])
+	options := &sessions.Options{
+		Path:     "/",
+		Secure:   m.Config().CookieSecure(ctx),
+		HttpOnly: true,
 	}
-
-	cs := sessions.NewCookieStore(keys...)
-	cs.Options.Secure = m.Config().CookieSecure(ctx)
-	cs.Options.HttpOnly = true
-
-	// CookieStore MaxAge is set to 86400 * 30 by default. This prevents secure cookies retrieval with expiration > 30 days.
-	// MaxAge(0) disables internal MaxAge check by SecureCookie, see:
-	//
-	// https://github.com/ory/hydra/pull/2488#discussion_r618992698
-	cs.MaxAge(0)
-
 	if domain := m.Config().CookieDomain(ctx); domain != "" {
-		cs.Options.Domain = domain
+		options.Domain = domain
 	}
-
-	cs.Options.Path = "/"
 	if sameSite := m.Config().CookieSameSiteMode(ctx); sameSite != 0 {
-		cs.Options.SameSite = sameSite
+		options.SameSite = sameSite
 	}
-
-	return cs, nil
+	return newCookieStore(secrets, options)
 }
 
 func (m *RegistrySQL) HTTPClient(_ context.Context, opts ...httpx.ResilientOptions) *retryablehttp.Client {

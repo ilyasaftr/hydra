@@ -94,34 +94,20 @@ func (f *Fosite) authorizeRequestParametersFromOpenIDConnectRequest(ctx context.
 	}
 
 	token, err := jwt.ParseWithClaims(assertion, jwt.MapClaims{}, func(t *jwt.Token) (interface{}, error) {
-		// request_object_signing_alg - OPTIONAL.
-		//  JWS [JWS] alg algorithm [JWA] that MUST be used for signing Request Objects sent to the OP. All Request Objects from this Client MUST be rejected,
-		// 	if not signed with this algorithm. Request Objects are described in Section 6.1 of OpenID Connect Core 1.0 [OpenID.Core]. This algorithm MUST
-		//	be used both when the Request Object is passed by value (using the request parameter) and when it is passed by reference (using the request_uri parameter).
-		//	Servers SHOULD support RS256. The value none MAY be used. The default, if omitted, is that any algorithm supported by the OP and the RP MAY be used.
+		// Request objects must be signed ML-DSA-87; alg=none and
+		// classical algorithms are not accepted.
 		if oidcClient.GetRequestObjectSigningAlgorithm() != "" && oidcClient.GetRequestObjectSigningAlgorithm() != fmt.Sprintf("%s", t.Header["alg"]) {
 			return nil, errorsx.WithStack(ErrInvalidRequestObject.WithHintf("The request object uses signing algorithm '%s', but the requested OAuth 2.0 Client enforces signing algorithm '%s'.", t.Header["alg"], oidcClient.GetRequestObjectSigningAlgorithm()))
 		}
-
-		if t.Method == jwt.SigningMethodNone {
-			return jwt.UnsafeAllowNoneSignatureType, nil
+		if t.Method != jose.MLDSA87 {
+			return nil, errorsx.WithStack(ErrInvalidRequestObject.WithHintf("This request object uses unsupported signing algorithm '%s'; only ML-DSA-87 is supported.", t.Header["alg"]))
 		}
-
-		switch t.Method {
-		case jose.RS256, jose.RS384, jose.RS512,
-			jose.ES256, jose.ES384, jose.ES512,
-			jose.PS256, jose.PS384, jose.PS512,
-			jose.EdDSA,
-			jose.MLDSA44, jose.MLDSA65, jose.MLDSA87:
-			key, err := f.findClientPublicJWK(ctx, oidcClient, t)
-			if err != nil {
-				return nil, wrapSigningKeyFailure(
-					ErrInvalidRequestObject.WithHint("Unable to retrieve signing key from OAuth 2.0 Client."), err)
-			}
-			return key, nil
-		default:
-			return nil, errorsx.WithStack(ErrInvalidRequestObject.WithHintf("This request object uses unsupported signing algorithm '%s'.", t.Header["alg"]))
+		key, err := f.findClientPublicJWK(ctx, oidcClient, t)
+		if err != nil {
+			return nil, wrapSigningKeyFailure(
+				ErrInvalidRequestObject.WithHint("Unable to retrieve signing key from OAuth 2.0 Client."), err)
 		}
+		return key, nil
 	})
 	if err != nil {
 		// Do not re-process already enhanced errors

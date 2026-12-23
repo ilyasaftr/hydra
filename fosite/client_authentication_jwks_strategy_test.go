@@ -34,7 +34,7 @@ func initServerWithKey(t *testing.T) *httptest.Server {
 			{
 				KeyID: "bar",
 				Use:   "sig",
-				Key:   &gen.MustRSAKey().PublicKey,
+				Key:   gen.MustMLDSA87Key().PublicKey(), Algorithm: "ML-DSA-87",
 			},
 		},
 	}
@@ -69,7 +69,7 @@ func TestDefaultJWKSFetcherStrategy(t *testing.T) {
 				{
 					KeyID: "foo",
 					Use:   "sig",
-					Key:   &gen.MustRSAKey().PublicKey,
+					Key:   gen.MustMLDSA87Key().PublicKey(), Algorithm: "ML-DSA-87",
 				},
 			},
 		}
@@ -83,7 +83,7 @@ func TestDefaultJWKSFetcherStrategy(t *testing.T) {
 				{
 					KeyID: "bar",
 					Use:   "sig",
-					Key:   &gen.MustRSAKey().PublicKey,
+					Key:   gen.MustMLDSA87Key().PublicKey(), Algorithm: "ML-DSA-87",
 				},
 			},
 		}

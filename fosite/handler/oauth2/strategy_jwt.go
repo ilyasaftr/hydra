@@ -15,7 +15,7 @@ import (
 	"github.com/ory/x/errorsx"
 )
 
-// DefaultJWTStrategy is a JWT RS256 strategy.
+// DefaultJWTStrategy is a JWT ML-DSA-87 strategy.
 type DefaultJWTStrategy struct {
 	Signer jwt.Signer
 	Config interface {

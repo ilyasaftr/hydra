@@ -182,8 +182,8 @@ func TestAuthCodeWithDefaultStrategy(t *testing.T) {
 
 			rng := rand.New(rand.NewSource(time.Now().UnixNano()))
 
-			jwk.EnsureAsymmetricKeypairExists(t, reg, string(jose.ES256), x.OpenIDConnectKeyName)
-			jwk.EnsureAsymmetricKeypairExists(t, reg, string(jose.ES256), x.OAuth2JWTKeyName)
+			jwk.EnsureAsymmetricKeypairExists(t, reg, string(jose.MLDSA87), x.OpenIDConnectKeyName)
+			jwk.EnsureAsymmetricKeypairExists(t, reg, string(jose.MLDSA87), x.OAuth2JWTKeyName)
 
 			publicTS, adminTS := testhelpers.NewOAuth2Server(ctx, t, reg)
 
@@ -492,7 +492,7 @@ func TestAuthCodeWithDefaultStrategy(t *testing.T) {
 						assert.NoError(t, err)
 
 						t.Run("followup=successfully create a verifiable credential from fresh nonce", func(t *testing.T) {
-							assertCreateVerifiableCredential(t, reg, res.Nonce, token, jose.ES256)
+							assertCreateVerifiableCredential(t, reg, res.Nonce, token, jose.MLDSA87)
 						})
 					})
 
@@ -508,11 +508,11 @@ func TestAuthCodeWithDefaultStrategy(t *testing.T) {
 								name: "proof=mismatching keys",
 								proof: func() string {
 									// Create mismatching public and private keys.
-									pubKey, _, err := josex.NewSigningKey(jose.ES256, 0)
+									pubKey, _, err := josex.NewSigningKey(jose.MLDSA87, 0)
 									require.NoError(t, err)
-									_, privKey, err := josex.NewSigningKey(jose.ES256, 0)
+									_, privKey, err := josex.NewSigningKey(jose.MLDSA87, 0)
 									require.NoError(t, err)
-									pubKeyJWK := &jose.JSONWebKey{Key: pubKey, Algorithm: string(jose.ES256)}
+									pubKeyJWK := &jose.JSONWebKey{Key: pubKey, Algorithm: string(jose.MLDSA87)}
 									return createVCProofJWT(t, pubKeyJWK, privKey, vcNonce)
 								},
 							},
@@ -521,9 +521,9 @@ func TestAuthCodeWithDefaultStrategy(t *testing.T) {
 								format: "invalid_format",
 								proof: func() string {
 									// Create mismatching public and private keys.
-									pubKey, privKey, err := josex.NewSigningKey(jose.ES256, 0)
+									pubKey, privKey, err := josex.NewSigningKey(jose.MLDSA87, 0)
 									require.NoError(t, err)
-									pubKeyJWK := &jose.JSONWebKey{Key: pubKey, Algorithm: string(jose.ES256)}
+									pubKeyJWK := &jose.JSONWebKey{Key: pubKey, Algorithm: string(jose.MLDSA87)}
 									return createVCProofJWT(t, pubKeyJWK, privKey, vcNonce)
 								},
 							},
@@ -532,9 +532,9 @@ func TestAuthCodeWithDefaultStrategy(t *testing.T) {
 								proofType: "invalid",
 								proof: func() string {
 									// Create mismatching public and private keys.
-									pubKey, privKey, err := josex.NewSigningKey(jose.ES256, 0)
+									pubKey, privKey, err := josex.NewSigningKey(jose.MLDSA87, 0)
 									require.NoError(t, err)
-									pubKeyJWK := &jose.JSONWebKey{Key: pubKey, Algorithm: string(jose.ES256)}
+									pubKeyJWK := &jose.JSONWebKey{Key: pubKey, Algorithm: string(jose.MLDSA87)}
 									return createVCProofJWT(t, pubKeyJWK, privKey, vcNonce)
 								},
 							},
@@ -542,9 +542,9 @@ func TestAuthCodeWithDefaultStrategy(t *testing.T) {
 								name: "proof=invalid nonce",
 								proof: func() string {
 									// Create mismatching public and private keys.
-									pubKey, privKey, err := josex.NewSigningKey(jose.ES256, 0)
+									pubKey, privKey, err := josex.NewSigningKey(jose.MLDSA87, 0)
 									require.NoError(t, err)
-									pubKeyJWK := &jose.JSONWebKey{Key: pubKey, Algorithm: string(jose.ES256)}
+									pubKeyJWK := &jose.JSONWebKey{Key: pubKey, Algorithm: string(jose.MLDSA87)}
 									return createVCProofJWT(t, pubKeyJWK, privKey, "invalid nonce")
 								},
 							},
@@ -2170,9 +2170,11 @@ func TestAuthCodeWithMockStrategy(t *testing.T) {
 
 							require.Equal(t, http.StatusOK, resp.StatusCode)
 
-							var claims map[string]interface{}
-							require.NoError(t, json.NewDecoder(resp.Body).Decode(&claims))
-							assert.Equal(t, "foo", claims["sub"])
+							body, err := io.ReadAll(resp.Body)
+							require.NoError(t, err)
+							// Userinfo is always a signed ML-DSA-87 JWT.
+							claims := testhelpers.InsecureDecodeJWT(t, string(body))
+							assert.Equal(t, "foo", gjson.GetBytes(claims, "sub").String())
 						}
 
 						req, err = http.NewRequest("GET", publicTs.URL+"/userinfo", nil)

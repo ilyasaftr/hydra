@@ -7,7 +7,9 @@ import (
 	"context"
 	"crypto/aes"
 	"crypto/cipher"
+	"crypto/hkdf"
 	"crypto/rand"
+	"crypto/sha512"
 	"encoding/base64"
 	"io"
 
@@ -22,19 +24,31 @@ func NewAESGCM(c Dependencies) *AESGCM {
 	return &AESGCM{c: c}
 }
 
-func aeadKey(key []byte) *[32]byte {
+// aeadKey derives the AES-256-GCM key from secret material with
+// HKDF-SHA-512 (CNSA-2.0-aligned profile).
+func aeadKey(secret []byte) (*[32]byte, error) {
+	if len(secret) < 32 {
+		return nil, errors.Errorf("secret must be at least 32 bytes long, got %d bytes", len(secret))
+	}
+	derived, err := hkdf.Key(sha512.New, secret, nil, "klawu-hydra/aead/aes-256-gcm/v2", 32)
+	if err != nil {
+		return nil, err
+	}
 	var result [32]byte
-	copy(result[:], key[:32])
-	return &result
+	copy(result[:], derived)
+	return &result, nil
 }
 
 func (c *AESGCM) Encrypt(ctx context.Context, plaintext, additionalData []byte) (string, error) {
-	key, err := encryptionKey(ctx, c.c, 32)
+	secret, err := encryptionKey(ctx, c.c, 32)
 	if err != nil {
 		return "", err
 	}
-
-	ciphertext, err := aesGCMEncrypt(plaintext, aeadKey(key), additionalData)
+	key, err := aeadKey(secret)
+	if err != nil {
+		return "", err
+	}
+	ciphertext, err := aesGCMEncrypt(plaintext, key, additionalData)
 	if err != nil {
 		return "", errors.WithStack(err)
 	}
@@ -62,12 +76,12 @@ func (c *AESGCM) Decrypt(ctx context.Context, ciphertext string, aad []byte) (pl
 	return nil, err
 }
 
-func (*AESGCM) decrypt(ciphertext, key, additionalData []byte) ([]byte, error) {
-	if len(key) != 32 {
-		return nil, errors.Errorf("key must be exactly 32 long bytes, got %d bytes", len(key))
+func (*AESGCM) decrypt(ciphertext, secret, additionalData []byte) ([]byte, error) {
+	key, err := aeadKey(secret)
+	if err != nil {
+		return nil, err
 	}
-
-	plaintext, err := aesGCMDecrypt(ciphertext, aeadKey(key), additionalData)
+	plaintext, err := aesGCMDecrypt(ciphertext, key, additionalData)
 	if err != nil {
 		return nil, errors.WithStack(err)
 	}

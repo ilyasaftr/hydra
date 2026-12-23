@@ -18,16 +18,16 @@ import (
 )
 
 // A client JWKS holding both a classical RSA key and an AKP key must
-// resolve either algorithm, and must not resolve an ML-DSA parameter
-// set the key does not have.
+// resolve only the ML-DSA-87 key: classical and middle-tier ML-DSA
+// parameter sets are rejected.
 func TestFindPublicKeyMixedJWKS(t *testing.T) {
 	rsaKey, err := rsa.GenerateKey(rand.Reader, 2048)
 	require.NoError(t, err)
-	mlKey, err := mldsa.GenerateKey(mldsa.MLDSA44())
+	mlKey, err := mldsa.GenerateKey(mldsa.MLDSA87())
 	require.NoError(t, err)
 	set := &jose.JSONWebKeySet{Keys: []jose.JSONWebKey{
 		{Key: &rsaKey.PublicKey, KeyID: "rsa-1", Algorithm: "RS256", Use: "sig"},
-		{Key: mlKey.PublicKey(), KeyID: "ml-1", Algorithm: "ML-DSA-44", Use: "sig"},
+		{Key: mlKey.PublicKey(), KeyID: "ml-1", Algorithm: "ML-DSA-87", Use: "sig"},
 	}}
 
 	// The mixed set survives a JWKS JSON round trip (AKP included).
@@ -38,29 +38,27 @@ func TestFindPublicKeyMixedJWKS(t *testing.T) {
 	require.Len(t, parsed.Keys, 2)
 
 	for _, tc := range []struct {
-		alg  jose.SignatureAlgorithm
-		kid  string
-		want any
+		alg     jose.SignatureAlgorithm
+		kid     string
+		wantErr bool
 	}{
-		{jose.RS256, "rsa-1", &rsaKey.PublicKey},
-		{jose.MLDSA44, "", nil}, // resolved by family, checked below
+		{jose.MLDSA87, "ml-1", false},
+		{jose.MLDSA87, "", false},
+		{jose.RS256, "rsa-1", true},
+		{jose.MLDSA44, "ml-1", true},
+		{jose.MLDSA65, "ml-1", true},
 	} {
-		token := &jwt.Token{Method: tc.alg, Header: map[string]interface{}{}}
+		token := jwt.NewWithClaims(tc.alg, jwt.MapClaims{})
 		if tc.kid != "" {
 			token.Header["kid"] = tc.kid
 		}
 		key, err := findPublicKey(token, &parsed)
-		require.NoError(t, err, tc.alg)
-		if tc.want != nil {
-			assert.Equal(t, tc.want, key)
-		} else {
-			_, ok := key.(*mldsa.PublicKey)
-			assert.True(t, ok, "ML-DSA-44 must resolve the AKP key, got %T", key)
+		if tc.wantErr {
+			assert.Error(t, err, tc.alg)
+			continue
 		}
+		require.NoError(t, err, tc.alg)
+		_, ok := key.(*mldsa.PublicKey)
+		assert.True(t, ok, "ML-DSA-87 must resolve the AKP key, got %T", key)
 	}
-
-	// ML-DSA-65 against an ML-DSA-44 key does not resolve.
-	token := &jwt.Token{Method: jose.MLDSA65, Header: map[string]interface{}{"kid": "ml-1"}}
-	_, err = findPublicKey(token, &parsed)
-	assert.Error(t, err)
 }

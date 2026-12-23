@@ -5,7 +5,7 @@ package clients
 
 import (
 	"context"
-	"crypto/rsa"
+	"crypto/mldsa"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -45,10 +45,10 @@ type JWTBearerPayload struct {
 	PrivateClaims map[string]interface{}
 }
 
-func (c *JWTBearer) SetPrivateKey(keyID string, privateKey *rsa.PrivateKey) error {
-	jwk := jose.JSONWebKey{Key: privateKey, KeyID: keyID, Algorithm: string(jose.RS256)}
+func (c *JWTBearer) SetPrivateKey(keyID string, privateKey *mldsa.PrivateKey) error {
+	jwk := jose.JSONWebKey{Key: privateKey, KeyID: keyID, Algorithm: string(jose.MLDSA87)}
 	signingKey := jose.SigningKey{
-		Algorithm: jose.RS256,
+		Algorithm: jose.MLDSA87,
 		Key:       jwk,
 	}
 	signerOptions := &jose.SignerOptions{}

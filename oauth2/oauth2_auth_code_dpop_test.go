@@ -7,7 +7,7 @@ import (
 	"context"
 	"crypto"
 	"crypto/mldsa"
-	"crypto/sha256"
+	"crypto/sha512"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
@@ -103,9 +103,9 @@ func TestAuthCodeDPoPBinding(t *testing.T) {
 	)
 
 	newKey := func() (*mldsa.PrivateKey, string) {
-		priv, err := mldsa.GenerateKey(mldsa.MLDSA44())
+		priv, err := mldsa.GenerateKey(mldsa.MLDSA87())
 		require.NoError(t, err)
-		tp, err := (&jose.JSONWebKey{Key: priv.PublicKey(), Algorithm: string(jose.MLDSA44)}).Thumbprint(crypto.SHA256)
+		tp, err := (&jose.JSONWebKey{Key: priv.PublicKey(), Algorithm: string(jose.MLDSA87)}).Thumbprint(crypto.SHA512)
 		require.NoError(t, err)
 		return priv, base64.RawURLEncoding.EncodeToString(tp)
 	}
@@ -115,19 +115,19 @@ func TestAuthCodeDPoPBinding(t *testing.T) {
 	jti := 0
 	proof := func(priv *mldsa.PrivateKey, code string) string {
 		jti++
-		sum := sha256.Sum256([]byte(code))
+		sum := sha512.Sum512([]byte(code))
 		payload, err := json.Marshal(map[string]interface{}{
 			"jti":    fmt.Sprintf("e2e-%d", jti),
 			"htm":    "POST",
 			"htu":    publicTS.URL + "/oauth2/token",
 			"iat":    time.Now().UTC().Unix(),
-			"c_s256": base64.RawURLEncoding.EncodeToString(sum[:]),
+			"c_s512": base64.RawURLEncoding.EncodeToString(sum[:]),
 		})
 		require.NoError(t, err)
 		signer, err := jose.NewSigner(
-			jose.SigningKey{Algorithm: jose.MLDSA44, Key: priv},
+			jose.SigningKey{Algorithm: jose.MLDSA87, Key: priv},
 			(&jose.SignerOptions{}).WithType("dpop+jwt").
-				WithHeader("jwk", jose.JSONWebKey{Key: priv.PublicKey(), Algorithm: string(jose.MLDSA44), Use: "sig"}),
+				WithHeader("jwk", jose.JSONWebKey{Key: priv.PublicKey(), Algorithm: string(jose.MLDSA87), Use: "sig"}),
 		)
 		require.NoError(t, err)
 		obj, err := signer.Sign(payload)
@@ -138,7 +138,7 @@ func TestAuthCodeDPoPBinding(t *testing.T) {
 	}
 
 	const verifier = "dpop-test-verifier-0123456789-abcdefghijklmnop"
-	challengeSum := sha256.Sum256([]byte(verifier))
+	challengeSum := sha512.Sum512([]byte(verifier))
 	challenge := base64.RawURLEncoding.EncodeToString(challengeSum[:])
 
 	// authorize runs the browser flow and returns the final redirect query
@@ -153,7 +153,7 @@ func TestAuthCodeDPoPBinding(t *testing.T) {
 			"state":                 {"state-0123456789"},
 			"nonce":                 {"nonce-0123456789"},
 			"code_challenge":        {challenge},
-			"code_challenge_method": {"S256"},
+			"code_challenge_method": {"S512"},
 		}
 		u := publicTS.URL + "/oauth2/auth?" + q.Encode() + extra
 		res, err := testhelpers.NewEmptyJarClient(t).Get(u)
@@ -191,7 +191,7 @@ func TestAuthCodeDPoPBinding(t *testing.T) {
 		return res.StatusCode, gjson.ParseBytes(body)
 	}
 
-	// Discovery advertises ML-DSA-44 on both well-known paths, whether or not
+	// Discovery advertises ML-DSA-87 on both well-known paths, whether or not
 	// any client is required to bind, because opt-in binding is honored.
 	for _, path := range []string{"/.well-known/openid-configuration", "/.well-known/oauth-authorization-server"} {
 		res, err := publicTS.Client().Get(publicTS.URL + path)
@@ -202,7 +202,7 @@ func TestAuthCodeDPoPBinding(t *testing.T) {
 		require.Equal(t, http.StatusOK, res.StatusCode, string(body))
 		algs := gjson.GetBytes(body, "dpop_signing_alg_values_supported").Array()
 		require.Len(t, algs, 1, string(body))
-		assert.Equal(t, "ML-DSA-44", algs[0].Str)
+		assert.Equal(t, "ML-DSA-87", algs[0].Str)
 	}
 
 	// The required client cannot get an unbound, malformed or duplicate
@@ -218,13 +218,14 @@ func TestAuthCodeDPoPBinding(t *testing.T) {
 	// PKCE is still enforced at authorize time for the public required
 	// client, binding or not: no code_challenge, no code.
 	noPKCE := url.Values{
-		"client_id":     {"klawu-cli"},
-		"response_type": {"code"},
-		"scope":         {"hydra offline openid"},
-		"redirect_uri":  {callbackURL},
-		"state":         {"state-0123456789"},
-		"nonce":         {"nonce-0123456789"},
-		"dpop_jkt":      {jkt},
+		"client_id":       {"klawu-cli"},
+		"response_type":   {"code"},
+		"scope":           {"hydra offline openid"},
+		"redirect_uri":    {callbackURL},
+		"state":           {"state-0123456789"},
+		"nonce":           {"nonce-0123456789"},
+		"dpop_jkt":        {jkt},
+		"dpop_jkt_method": {"S512"},
 	}
 	res, err := testhelpers.NewEmptyJarClient(t).Get(publicTS.URL + "/oauth2/auth?" + noPKCE.Encode())
 	require.NoError(t, err)
@@ -235,7 +236,7 @@ func TestAuthCodeDPoPBinding(t *testing.T) {
 	assert.Equal(t, "invalid_request", q.Get("error"), q.Encode())
 
 	// Bound issuance through login and consent.
-	q = authorize("klawu-cli", "&dpop_jkt="+jkt)
+	q = authorize("klawu-cli", "&dpop_jkt="+jkt+"&dpop_jkt_method=S512")
 	code := q.Get("code")
 	require.NotEmpty(t, code, q.Encode())
 	require.NotEmpty(t, loginRequestURLs)
@@ -318,7 +319,7 @@ func TestAuthCodeDPoPBinding(t *testing.T) {
 
 	// PKCE is still required at redemption: a valid proof without the
 	// verifier does not redeem a bound code.
-	q = authorize("klawu-cli", "&dpop_jkt="+jkt)
+	q = authorize("klawu-cli", "&dpop_jkt="+jkt+"&dpop_jkt_method=S512")
 	pkceCode := q.Get("code")
 	require.NotEmpty(t, pkceCode, q.Encode())
 	status, body = exchange("klawu-cli", pkceCode, "", proof(deviceKey, pkceCode), nil)
@@ -327,7 +328,7 @@ func TestAuthCodeDPoPBinding(t *testing.T) {
 
 	// Opt-in: a client that is not required to bind is bound when it
 	// sends dpop_jkt.
-	q = authorize("other-app", "&dpop_jkt="+jkt)
+	q = authorize("other-app", "&dpop_jkt="+jkt+"&dpop_jkt_method=S512")
 	optInCode := q.Get("code")
 	require.NotEmpty(t, optInCode, q.Encode())
 	status, body = exchange("other-app", optInCode, verifier, "", nil)

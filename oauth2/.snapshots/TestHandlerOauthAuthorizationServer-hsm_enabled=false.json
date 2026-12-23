@@ -7,8 +7,7 @@
     "sub"
   ],
   "code_challenge_methods_supported": [
-    "plain",
-    "S256"
+    "S512"
   ],
   "credentials_endpoint_draft_00": "http://hydra.localhost/credentials",
   "credentials_supported_draft_00": [
@@ -17,18 +16,6 @@
         "jwk"
       ],
       "cryptographic_suites_supported": [
-        "PS256",
-        "RS256",
-        "ES256",
-        "PS384",
-        "RS384",
-        "ES384",
-        "PS512",
-        "RS512",
-        "ES512",
-        "EdDSA",
-        "ML-DSA-44",
-        "ML-DSA-65",
         "ML-DSA-87"
       ],
       "format": "jwt_vc_json",
@@ -39,8 +26,11 @@
     }
   ],
   "device_authorization_endpoint": "http://hydra.localhost/oauth2/device/auth",
+  "dpop_jkt_methods_supported": [
+    "S512"
+  ],
   "dpop_signing_alg_values_supported": [
-    "ML-DSA-44"
+    "ML-DSA-87"
   ],
   "end_session_endpoint": "http://hydra.localhost/oauth2/sessions/logout",
   "frontchannel_logout_session_supported": true,
@@ -53,30 +43,15 @@
     "urn:ietf:params:oauth:grant-type:device_code"
   ],
   "id_token_signed_response_alg": [
-    "RS256",
-    "ES256"
+    "ML-DSA-87"
   ],
   "id_token_signing_alg_values_supported": [
-    "RS256",
-    "ES256"
+    "ML-DSA-87"
   ],
   "issuer": "http://hydra.localhost",
   "jwks_uri": "http://hydra.localhost/.well-known/jwks.json",
   "registration_endpoint": "http://client-register/registration",
   "request_object_signing_alg_values_supported": [
-    "none",
-    "RS256",
-    "RS384",
-    "RS512",
-    "PS256",
-    "PS384",
-    "PS512",
-    "ES256",
-    "ES384",
-    "ES512",
-    "EdDSA",
-    "ML-DSA-44",
-    "ML-DSA-65",
     "ML-DSA-87"
   ],
   "request_parameter_supported": true,
@@ -113,12 +88,9 @@
   ],
   "userinfo_endpoint": "/userinfo",
   "userinfo_signed_response_alg": [
-    "RS256",
-    "ES256"
+    "ML-DSA-87"
   ],
   "userinfo_signing_alg_values_supported": [
-    "none",
-    "RS256",
-    "ES256"
+    "ML-DSA-87"
   ]
 }

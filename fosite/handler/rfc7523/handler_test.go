@@ -5,10 +5,7 @@ package rfc7523_test
 
 import (
 	"context"
-	"crypto/rand"
-	"crypto/rsa"
-	"crypto/x509"
-	"encoding/pem"
+	"crypto/mldsa"
 	"errors"
 	"fmt"
 	mrand "math/rand"
@@ -37,7 +34,7 @@ const grantTypeJWTBearer = "urn:ietf:params:oauth:grant-type:jwt-bearer"
 type AuthorizeJWTGrantRequestHandlerTestSuite struct {
 	suite.Suite
 
-	privateKey                      *rsa.PrivateKey
+	privateKey                      *mldsa.PrivateKey
 	mockCtrl                        *gomock.Controller
 	mockStore                       *internal.MockRFC7523KeyStorage
 	mockStoreProvider               *internal.MockRFC7523KeyStorageProvider
@@ -51,37 +48,11 @@ type AuthorizeJWTGrantRequestHandlerTestSuite struct {
 
 // Setup before each test in the suite.
 func (s *AuthorizeJWTGrantRequestHandlerTestSuite) SetupSuite() {
-	// This is an insecure, test-only key from RFC 9500, Section 2.1.
-	// It can be used in tests to avoid slow key generation.
-	block, _ := pem.Decode([]byte(strings.ReplaceAll(
-		`-----BEGIN RSA TESTING KEY-----
-MIIEowIBAAKCAQEAsPnoGUOnrpiSqt4XynxA+HRP7S+BSObI6qJ7fQAVSPtRkqso
-tWxQYLEYzNEx5ZSHTGypibVsJylvCfuToDTfMul8b/CZjP2Ob0LdpYrNH6l5hvFE
-89FU1nZQF15oVLOpUgA7wGiHuEVawrGfey92UE68mOyUVXGweJIVDdxqdMoPvNNU
-l86BU02vlBiESxOuox+dWmuVV7vfYZ79Toh/LUK43YvJh+rhv4nKuF7iHjVjBd9s
-B6iDjj70HFldzOQ9r8SRI+9NirupPTkF5AKNe6kUhKJ1luB7S27ZkvB3tSTT3P59
-3VVJvnzOjaA1z6Cz+4+eRvcysqhrRgFlwI9TEwIDAQABAoIBAEEYiyDP29vCzx/+
-dS3LqnI5BjUuJhXUnc6AWX/PCgVAO+8A+gZRgvct7PtZb0sM6P9ZcLrweomlGezI
-FrL0/6xQaa8bBr/ve/a8155OgcjFo6fZEw3Dz7ra5fbSiPmu4/b/kvrg+Br1l77J
-aun6uUAs1f5B9wW+vbR7tzbT/mxaUeDiBzKpe15GwcvbJtdIVMa2YErtRjc1/5B2
-BGVXyvlJv0SIlcIEMsHgnAFOp1ZgQ08aDzvilLq8XVMOahAhP1O2A3X8hKdXPyrx
-IVWE9bS9ptTo+eF6eNl+d7htpKGEZHUxinoQpWEBTv+iOoHsVunkEJ3vjLP3lyI/
-fY0NQ1ECgYEA3RBXAjgvIys2gfU3keImF8e/TprLge1I2vbWmV2j6rZCg5r/AS0u
-pii5CvJ5/T5vfJPNgPBy8B/yRDs+6PJO1GmnlhOkG9JAIPkv0RBZvR0PMBtbp6nT
-Y3yo1lwamBVBfY6rc0sLTzosZh2aGoLzrHNMQFMGaauORzBFpY5lU50CgYEAzPHl
-u5DI6Xgep1vr8QvCUuEesCOgJg8Yh1UqVoY/SmQh6MYAv1I9bLGwrb3WW/7kqIoD
-fj0aQV5buVZI2loMomtU9KY5SFIsPV+JuUpy7/+VE01ZQM5FdY8wiYCQiVZYju9X
-Wz5LxMNoz+gT7pwlLCsC4N+R8aoBk404aF1gum8CgYAJ7VTq7Zj4TFV7Soa/T1eE
-k9y8a+kdoYk3BASpCHJ29M5R2KEA7YV9wrBklHTz8VzSTFTbKHEQ5W5csAhoL5Fo
-qoHzFFi3Qx7MHESQb9qHyolHEMNx6QdsHUn7rlEnaTTyrXh3ifQtD6C0yTmFXUIS
-CW9wKApOrnyKJ9nI0HcuZQKBgQCMtoV6e9VGX4AEfpuHvAAnMYQFgeBiYTkBKltQ
-XwozhH63uMMomUmtSG87Sz1TmrXadjAhy8gsG6I0pWaN7QgBuFnzQ/HOkwTm+qKw
-AsrZt4zeXNwsH7QXHEJCFnCmqw9QzEoZTrNtHJHpNboBuVnYcoueZEJrP8OnUG3r
-UjmopwKBgAqB2KYYMUqAOvYcBnEfLDmyZv9BTVNHbR2lKkMYqv5LlvDaBxVfilE0
-2riO4p6BaAdvzXjKeRrGNEKoHNBpOSfYCOM16NjL8hIZB1CaV3WbT5oY+jp7Mzd5
-7d56RZOE+ERK2uz/7JX9VSsM/LbH9pJibd4e8mikDS9ntciqOH/3
------END RSA TESTING KEY-----`, "TESTING KEY", "PRIVATE KEY")))
-	s.privateKey, _ = x509.ParsePKCS1PrivateKey(block.Bytes)
+	privateKey, err := mldsa.GenerateKey(mldsa.MLDSA87())
+	if err != nil {
+		s.FailNowf("failed to setup test suite", "failed to generate ML-DSA-87 private key: %s", err.Error())
+	}
+	s.privateKey = privateKey
 }
 
 // Will run after all the tests in the suite have been run.
@@ -338,7 +309,7 @@ func (s *AuthorizeJWTGrantRequestHandlerTestSuite) TestNoAudienceInAssertion() {
 	ctx := context.Background()
 	s.accessRequest.GrantTypes = []string{grantTypeJWTBearer}
 	keyID := "my_key"
-	pubKey := s.createJWK(s.privateKey.Public(), keyID)
+	pubKey := s.createJWK(s.privateKey.PublicKey(), keyID)
 	cl := s.createStandardClaim()
 	cl.Audience = []string{}
 	s.accessRequest.Form.Add("assertion", s.createTestAssertion(cl, keyID))
@@ -362,7 +333,7 @@ func (s *AuthorizeJWTGrantRequestHandlerTestSuite) TestNotValidAudienceInAsserti
 	ctx := context.Background()
 	s.accessRequest.GrantTypes = []string{grantTypeJWTBearer}
 	keyID := "my_key"
-	pubKey := s.createJWK(s.privateKey.Public(), keyID)
+	pubKey := s.createJWK(s.privateKey.PublicKey(), keyID)
 	cl := s.createStandardClaim()
 	cl.Audience = jwt.Audience{"leela", "fry"}
 	s.accessRequest.Form.Add("assertion", s.createTestAssertion(cl, keyID))
@@ -389,7 +360,7 @@ func (s *AuthorizeJWTGrantRequestHandlerTestSuite) TestNoExpirationInAssertion()
 	ctx := context.Background()
 	s.accessRequest.GrantTypes = []string{grantTypeJWTBearer}
 	keyID := "my_key"
-	pubKey := s.createJWK(s.privateKey.Public(), keyID)
+	pubKey := s.createJWK(s.privateKey.PublicKey(), keyID)
 	cl := s.createStandardClaim()
 	cl.Expiry = nil
 	s.accessRequest.Form.Add("assertion", s.createTestAssertion(cl, keyID))
@@ -413,7 +384,7 @@ func (s *AuthorizeJWTGrantRequestHandlerTestSuite) TestExpiredAssertion() {
 	ctx := context.Background()
 	s.accessRequest.GrantTypes = []string{grantTypeJWTBearer}
 	keyID := "my_key"
-	pubKey := s.createJWK(s.privateKey.Public(), keyID)
+	pubKey := s.createJWK(s.privateKey.PublicKey(), keyID)
 	cl := s.createStandardClaim()
 	cl.Expiry = jwt.NewNumericDate(time.Now().AddDate(0, -1, 0))
 	s.accessRequest.Form.Add("assertion", s.createTestAssertion(cl, keyID))
@@ -437,7 +408,7 @@ func (s *AuthorizeJWTGrantRequestHandlerTestSuite) TestAssertionNotAcceptedBefor
 	ctx := context.Background()
 	s.accessRequest.GrantTypes = []string{grantTypeJWTBearer}
 	keyID := "my_key"
-	pubKey := s.createJWK(s.privateKey.Public(), keyID)
+	pubKey := s.createJWK(s.privateKey.PublicKey(), keyID)
 	nbf := time.Now().AddDate(0, 1, 0)
 	cl := s.createStandardClaim()
 	cl.NotBefore = jwt.NewNumericDate(nbf)
@@ -465,7 +436,7 @@ func (s *AuthorizeJWTGrantRequestHandlerTestSuite) TestAssertionWithoutRequiredI
 	ctx := context.Background()
 	s.accessRequest.GrantTypes = []string{grantTypeJWTBearer}
 	keyID := "my_key"
-	pubKey := s.createJWK(s.privateKey.Public(), keyID)
+	pubKey := s.createJWK(s.privateKey.PublicKey(), keyID)
 	cl := s.createStandardClaim()
 	cl.IssuedAt = nil
 	s.handler.Config.(*fosite.Config).GrantTypeJWTBearerIssuedDateOptional = false
@@ -490,7 +461,7 @@ func (s *AuthorizeJWTGrantRequestHandlerTestSuite) TestAssertionWithIssueDateFar
 	ctx := context.Background()
 	s.accessRequest.GrantTypes = []string{grantTypeJWTBearer}
 	keyID := "my_key"
-	pubKey := s.createJWK(s.privateKey.Public(), keyID)
+	pubKey := s.createJWK(s.privateKey.PublicKey(), keyID)
 	issuedAt := time.Now().AddDate(0, 0, -31)
 	cl := s.createStandardClaim()
 	cl.IssuedAt = jwt.NewNumericDate(issuedAt)
@@ -521,7 +492,7 @@ func (s *AuthorizeJWTGrantRequestHandlerTestSuite) TestAssertionWithExpirationDa
 	ctx := context.Background()
 	s.accessRequest.GrantTypes = []string{grantTypeJWTBearer}
 	keyID := "my_key"
-	pubKey := s.createJWK(s.privateKey.Public(), keyID)
+	pubKey := s.createJWK(s.privateKey.PublicKey(), keyID)
 	cl := s.createStandardClaim()
 	cl.IssuedAt = jwt.NewNumericDate(time.Now().AddDate(0, 0, -15))
 	cl.Expiry = jwt.NewNumericDate(time.Now().AddDate(0, 0, 20))
@@ -552,7 +523,7 @@ func (s *AuthorizeJWTGrantRequestHandlerTestSuite) TestAssertionWithExpirationDa
 	ctx := context.Background()
 	s.accessRequest.GrantTypes = []string{grantTypeJWTBearer}
 	keyID := "my_key"
-	pubKey := s.createJWK(s.privateKey.Public(), keyID)
+	pubKey := s.createJWK(s.privateKey.PublicKey(), keyID)
 	cl := s.createStandardClaim()
 	cl.IssuedAt = nil
 	cl.Expiry = jwt.NewNumericDate(time.Now().AddDate(0, 0, 31))
@@ -575,7 +546,7 @@ func (s *AuthorizeJWTGrantRequestHandlerTestSuite) TestAssertionWithoutRequiredT
 	ctx := context.Background()
 	s.accessRequest.GrantTypes = []string{grantTypeJWTBearer}
 	keyID := "my_key"
-	pubKey := s.createJWK(s.privateKey.Public(), keyID)
+	pubKey := s.createJWK(s.privateKey.PublicKey(), keyID)
 	cl := s.createStandardClaim()
 	cl.ID = ""
 	s.accessRequest.Form.Add("assertion", s.createTestAssertion(cl, keyID))
@@ -599,7 +570,7 @@ func (s *AuthorizeJWTGrantRequestHandlerTestSuite) TestAssertionAlreadyUsed() {
 	ctx := context.Background()
 	s.accessRequest.GrantTypes = []string{grantTypeJWTBearer}
 	keyID := "my_key"
-	pubKey := s.createJWK(s.privateKey.Public(), keyID)
+	pubKey := s.createJWK(s.privateKey.PublicKey(), keyID)
 	cl := s.createStandardClaim()
 	s.accessRequest.Form.Add("assertion", s.createTestAssertion(cl, keyID))
 	s.mockStoreProvider.EXPECT().RFC7523KeyStorage().Return(s.mockStore).Times(2)
@@ -619,7 +590,7 @@ func (s *AuthorizeJWTGrantRequestHandlerTestSuite) TestErrWhenCheckingIfJWTWasUs
 	ctx := context.Background()
 	s.accessRequest.GrantTypes = []string{grantTypeJWTBearer}
 	keyID := "my_key"
-	pubKey := s.createJWK(s.privateKey.Public(), keyID)
+	pubKey := s.createJWK(s.privateKey.PublicKey(), keyID)
 	cl := s.createStandardClaim()
 	s.accessRequest.Form.Add("assertion", s.createTestAssertion(cl, keyID))
 	s.mockStoreProvider.EXPECT().RFC7523KeyStorage().Return(s.mockStore).Times(2)
@@ -639,7 +610,7 @@ func (s *AuthorizeJWTGrantRequestHandlerTestSuite) TestErrWhenMarkingJWTAsUsed()
 	ctx := context.Background()
 	s.accessRequest.GrantTypes = []string{grantTypeJWTBearer}
 	keyID := "my_key"
-	pubKey := s.createJWK(s.privateKey.Public(), keyID)
+	pubKey := s.createJWK(s.privateKey.PublicKey(), keyID)
 	cl := s.createStandardClaim()
 	s.accessRequest.Form.Add("assertion", s.createTestAssertion(cl, keyID))
 	s.mockStoreProvider.EXPECT().RFC7523KeyStorage().Return(s.mockStore).Times(4)
@@ -661,7 +632,7 @@ func (s *AuthorizeJWTGrantRequestHandlerTestSuite) TestErrWhileFetchingPublicKey
 	ctx := context.Background()
 	s.accessRequest.GrantTypes = []string{grantTypeJWTBearer}
 	keyID := "my_key"
-	pubKey := s.createJWK(s.privateKey.Public(), keyID)
+	pubKey := s.createJWK(s.privateKey.PublicKey(), keyID)
 	cl := s.createStandardClaim()
 
 	s.accessRequest.Form.Add("assertion", s.createTestAssertion(cl, keyID))
@@ -683,7 +654,7 @@ func (s *AuthorizeJWTGrantRequestHandlerTestSuite) TestAssertionWithInvalidScope
 	ctx := context.Background()
 	s.accessRequest.GrantTypes = []string{grantTypeJWTBearer}
 	keyID := "my_key"
-	pubKey := s.createJWK(s.privateKey.Public(), keyID)
+	pubKey := s.createJWK(s.privateKey.PublicKey(), keyID)
 	cl := s.createStandardClaim()
 
 	s.accessRequest.Form.Add("assertion", s.createTestAssertion(cl, keyID))
@@ -710,7 +681,7 @@ func (s *AuthorizeJWTGrantRequestHandlerTestSuite) TestValidAssertion() {
 	ctx := context.Background()
 	s.accessRequest.GrantTypes = []string{grantTypeJWTBearer}
 	keyID := "my_key"
-	pubKey := s.createJWK(s.privateKey.Public(), keyID)
+	pubKey := s.createJWK(s.privateKey.PublicKey(), keyID)
 	cl := s.createStandardClaim()
 
 	s.accessRequest.Form.Add("assertion", s.createTestAssertion(cl, keyID))
@@ -733,7 +704,7 @@ func (s *AuthorizeJWTGrantRequestHandlerTestSuite) TestValidAssertionCopiesAudie
 	ctx := context.Background()
 	s.accessRequest.GrantTypes = []string{grantTypeJWTBearer}
 	keyID := "my_key"
-	pubKey := s.createJWK(s.privateKey.Public(), keyID)
+	pubKey := s.createJWK(s.privateKey.PublicKey(), keyID)
 	cl := s.createStandardClaim()
 	s.handler.Config.(*fosite.Config).GrantTypeJWTBearerOmitAssertionAudience = false
 
@@ -762,7 +733,7 @@ func (s *AuthorizeJWTGrantRequestHandlerTestSuite) TestValidAssertionOmitsAudien
 	ctx := context.Background()
 	s.accessRequest.GrantTypes = []string{grantTypeJWTBearer}
 	keyID := "my_key"
-	pubKey := s.createJWK(s.privateKey.Public(), keyID)
+	pubKey := s.createJWK(s.privateKey.PublicKey(), keyID)
 	cl := s.createStandardClaim()
 	s.handler.Config.(*fosite.Config).GrantTypeJWTBearerOmitAssertionAudience = true
 
@@ -790,7 +761,7 @@ func (s *AuthorizeJWTGrantRequestHandlerTestSuite) TestAssertionIsValidWhenNoSco
 	ctx := context.Background()
 	s.accessRequest.GrantTypes = []string{grantTypeJWTBearer}
 	keyID := "my_key"
-	pubKey := s.createJWK(s.privateKey.Public(), keyID)
+	pubKey := s.createJWK(s.privateKey.PublicKey(), keyID)
 	cl := s.createStandardClaim()
 	s.accessRequest.Form.Add("assertion", s.createTestAssertion(cl, keyID))
 	s.mockStoreProvider.EXPECT().RFC7523KeyStorage().Return(s.mockStore).Times(4)
@@ -811,7 +782,7 @@ func (s *AuthorizeJWTGrantRequestHandlerTestSuite) TestAssertionIsValidWhenJWTID
 	ctx := context.Background()
 	s.accessRequest.GrantTypes = []string{grantTypeJWTBearer}
 	keyID := "my_key"
-	pubKey := s.createJWK(s.privateKey.Public(), keyID)
+	pubKey := s.createJWK(s.privateKey.PublicKey(), keyID)
 	cl := s.createStandardClaim()
 	s.handler.Config.(*fosite.Config).GrantTypeJWTBearerIDOptional = true
 	cl.ID = ""
@@ -832,7 +803,7 @@ func (s *AuthorizeJWTGrantRequestHandlerTestSuite) TestAssertionIsValidWhenJWTIs
 	ctx := context.Background()
 	s.accessRequest.GrantTypes = []string{grantTypeJWTBearer}
 	keyID := "my_key"
-	pubKey := s.createJWK(s.privateKey.Public(), keyID)
+	pubKey := s.createJWK(s.privateKey.PublicKey(), keyID)
 	cl := s.createStandardClaim()
 	cl.IssuedAt = nil
 	s.handler.Config.(*fosite.Config).GrantTypeJWTBearerIssuedDateOptional = true
@@ -855,7 +826,7 @@ func (s *AuthorizeJWTGrantRequestHandlerTestSuite) TestRequestIsValidWhenClientA
 	ctx := context.Background()
 	s.accessRequest.GrantTypes = []string{grantTypeJWTBearer}
 	keyID := "my_key"
-	pubKey := s.createJWK(s.privateKey.Public(), keyID)
+	pubKey := s.createJWK(s.privateKey.PublicKey(), keyID)
 	cl := s.createStandardClaim()
 	s.accessRequest.Client = &fosite.DefaultClient{}
 	s.handler.Config.(*fosite.Config).GrantTypeJWTBearerCanSkipClientAuth = true
@@ -874,8 +845,8 @@ func (s *AuthorizeJWTGrantRequestHandlerTestSuite) TestRequestIsValidWhenClientA
 }
 
 func (s *AuthorizeJWTGrantRequestHandlerTestSuite) createTestAssertion(cl jwt.Claims, keyID string) string {
-	jwk := jose.JSONWebKey{Key: s.privateKey, KeyID: keyID, Algorithm: string(jose.RS256)}
-	sig, err := jose.NewSigner(jose.SigningKey{Algorithm: jose.RS256, Key: jwk}, (&jose.SignerOptions{}).WithType("JWT"))
+	jwk := jose.JSONWebKey{Key: s.privateKey, KeyID: keyID, Algorithm: string(jose.MLDSA87)}
+	sig, err := jose.NewSigner(jose.SigningKey{Algorithm: jose.MLDSA87, Key: jwk}, (&jose.SignerOptions{}).WithType("JWT"))
 	if err != nil {
 		s.FailNowf("failed to create test assertion", "failed to create signer: %s", err.Error())
 	}
@@ -901,19 +872,19 @@ func (s *AuthorizeJWTGrantRequestHandlerTestSuite) createStandardClaim() jwt.Cla
 }
 
 func (s *AuthorizeJWTGrantRequestHandlerTestSuite) createRandomTestJWK() jose.JSONWebKey {
-	privateKey, err := rsa.GenerateKey(rand.Reader, 2048)
+	privateKey, err := mldsa.GenerateKey(mldsa.MLDSA87())
 	if err != nil {
-		s.FailNowf("failed to create random test JWK", "failed to generate RSA private key: %s", err.Error())
+		s.FailNowf("failed to create random test JWK", "failed to generate ML-DSA-87 private key: %s", err.Error())
 	}
 
-	return s.createJWK(privateKey.Public(), strconv.Itoa(mrand.Int()))
+	return s.createJWK(privateKey.PublicKey(), strconv.Itoa(mrand.Int()))
 }
 
 func (s *AuthorizeJWTGrantRequestHandlerTestSuite) createJWK(key interface{}, keyID string) jose.JSONWebKey {
 	return jose.JSONWebKey{
 		Key:       key,
 		KeyID:     keyID,
-		Algorithm: string(jose.RS256),
+		Algorithm: string(jose.MLDSA87),
 		Use:       "sig",
 	}
 }
@@ -928,7 +899,7 @@ func (s *AuthorizeJWTGrantRequestHandlerTestSuite) createJWS(keys ...jose.JSONWe
 type AuthorizeJWTGrantPopulateTokenEndpointTestSuite struct {
 	suite.Suite
 
-	privateKey                      *rsa.PrivateKey
+	privateKey                      *mldsa.PrivateKey
 	mockCtrl                        *gomock.Controller
 	mockStore                       *internal.MockRFC7523KeyStorage
 	mockStoreProvider               *internal.MockRFC7523KeyStorageProvider
@@ -943,9 +914,9 @@ type AuthorizeJWTGrantPopulateTokenEndpointTestSuite struct {
 
 // Setup before each test in the suite.
 func (s *AuthorizeJWTGrantPopulateTokenEndpointTestSuite) SetupSuite() {
-	privateKey, err := rsa.GenerateKey(rand.Reader, 2048)
+	privateKey, err := mldsa.GenerateKey(mldsa.MLDSA87())
 	if err != nil {
-		s.FailNowf("failed to setup test suite", "failed to generate RSA private key: %s", err.Error())
+		s.FailNowf("failed to setup test suite", "failed to generate ML-DSA-87 private key: %s", err.Error())
 	}
 	s.privateKey = privateKey
 }

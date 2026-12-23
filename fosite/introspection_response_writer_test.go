@@ -195,7 +195,7 @@ func TestWriteIntrospectionResponseDPoP(t *testing.T) {
 
 		body := write(t, ar)
 		assert.Equal(t, "DPoP", body["token_type"])
-		assert.Equal(t, map[string]interface{}{"jkt": "form-thumbprint"}, body["cnf"])
+		assert.Equal(t, map[string]interface{}{"jkt#S512": "form-thumbprint"}, body["cnf"])
 	})
 
 	t.Run("session cnf fallback introspects as DPoP", func(t *testing.T) {
@@ -204,7 +204,7 @@ func TestWriteIntrospectionResponseDPoP(t *testing.T) {
 
 		body := write(t, NewAccessRequest(sess))
 		assert.Equal(t, "DPoP", body["token_type"])
-		assert.Equal(t, map[string]interface{}{"jkt": "session-thumbprint"}, body["cnf"])
+		assert.Equal(t, map[string]interface{}{"jkt#S512": "session-thumbprint"}, body["cnf"])
 	})
 
 	t.Run("unbound token keeps previous shape", func(t *testing.T) {

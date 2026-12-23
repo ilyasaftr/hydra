@@ -20,9 +20,9 @@ import (
 )
 
 func TestIntrospectJWT(t *testing.T) {
-	rsaKey := gen.MustRSAKey()
+	mlKey := gen.MustMLDSA87Key()
 
-	signer := &jwt.DefaultSigner{GetPrivateKey: func(_ context.Context) (interface{}, error) { return rsaKey, nil }}
+	signer := &jwt.DefaultSigner{GetPrivateKey: func(_ context.Context) (interface{}, error) { return mlKey, nil }}
 	strat := &oauth2.DefaultJWTStrategy{
 		Signer: signer,
 		Config: &fosite.Config{},
@@ -117,7 +117,7 @@ func TestIntrospectJWT(t *testing.T) {
 }
 
 func BenchmarkIntrospectJWT(b *testing.B) {
-	key := gen.MustRSAKey()
+	key := gen.MustMLDSA87Key()
 	signer := &jwt.DefaultSigner{GetPrivateKey: func(_ context.Context) (interface{}, error) { return key, nil }}
 	strat := &oauth2.DefaultJWTStrategy{Signer: signer, Config: &fosite.Config{}}
 

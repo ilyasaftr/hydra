@@ -34,7 +34,7 @@ func makeOpenIDConnectImplicitHandler(minParameterEntropy int) openid.OpenIDConn
 		strategy: openid.DefaultStrategy{
 			Signer: &jwt.DefaultSigner{
 				GetPrivateKey: func(ctx context.Context) (interface{}, error) {
-					return gen.MustRSAKey(), nil
+					return gen.MustMLDSA87Key(), nil
 				},
 			},
 			Config: config,

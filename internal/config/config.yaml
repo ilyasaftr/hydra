@@ -387,13 +387,12 @@ oauth2:
   #	Keep in mind that debug information is very valuable when dealing with errors, but might also expose database error
   #	codes and similar errors. Defaults to false.
   expose_internal_errors: true
-  # Configures hashing algorithms. Supports only BCrypt at the moment.
+  # Configures hashing algorithms. Client secrets are hashed with
+  # PBKDF2-HMAC-SHA-512 only.
   hashers:
-    # Configures the BCrypt hashing algorithm used for hashing Client Secrets.
-    bcrypt:
-      # Sets the BCrypt cost. Minimum value is 4 and default value is 10. The higher the value, the more CPU time is being
-      # used to generate hashes.
-      cost: 10
+    pbkdf2:
+      # PBKDF2 iteration count. Minimum value is 210000.
+      iterations: 210000
   pkce:
     # Set this to true if you want PKCE to be enforced for all clients.
     enforced: false

@@ -2,6 +2,7 @@ package hasherx
 
 import (
 	"context"
+	"errors"
 )
 
 // Hasher provides methods for generating and comparing password hashes.
@@ -18,3 +19,8 @@ type HashProvider interface {
 }
 
 const tracingComponent = "github.com/ory/kratos/hash"
+
+var (
+	ErrInvalidHash               = errors.New("invalid hash")
+	ErrMismatchedHashAndPassword = errors.New("mismatched hash and password")
+)

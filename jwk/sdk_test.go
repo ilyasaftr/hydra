@@ -39,14 +39,14 @@ func TestJWKSDK(t *testing.T) {
 		t.Run("CreateJwkSetKey", func(t *testing.T) {
 			// Create a key called set-foo
 			resultKeys, _, err := sdk.JwkAPI.CreateJsonWebKeySet(context.Background(), "set-foo").CreateJsonWebKeySet(hydra.CreateJsonWebKeySet{
-				Alg: "RS256",
+				Alg: "ML-DSA-87",
 				Kid: "key-bar",
 				Use: "sig",
 			}).Execute()
 			require.NoError(t, err)
 			require.Len(t, resultKeys.Keys, 1)
 			assert.Equal(t, "key-bar", resultKeys.Keys[0].Kid)
-			assert.Equal(t, "RS256", resultKeys.Keys[0].Alg)
+			assert.Equal(t, "ML-DSA-87", resultKeys.Keys[0].Alg)
 			assert.Equal(t, "sig", resultKeys.Keys[0].Use)
 		})
 
@@ -56,7 +56,7 @@ func TestJWKSDK(t *testing.T) {
 			require.NoError(t, err)
 			require.Len(t, result.Keys, 1)
 			require.Equal(t, expectedKid, result.Keys[0].Kid)
-			require.Equal(t, "RS256", result.Keys[0].Alg)
+			require.Equal(t, "ML-DSA-87", result.Keys[0].Alg)
 
 			resultKeys = result
 		})
@@ -66,12 +66,12 @@ func TestJWKSDK(t *testing.T) {
 				t.Skip("Skipping test. Keys cannot be updated when Hardware Security Module is enabled")
 			}
 			require.Len(t, resultKeys.Keys, 1)
-			resultKeys.Keys[0].Alg = "ES256"
+			resultKeys.Keys[0].Alg = "ML-DSA-87"
 
 			resultKey, _, err := sdk.JwkAPI.SetJsonWebKey(ctx, "set-foo", expectedKid).JsonWebKey(resultKeys.Keys[0]).Execute()
 			require.NoError(t, err)
 			assert.Equal(t, expectedKid, resultKey.Kid)
-			assert.Equal(t, "ES256", resultKey.Alg)
+			assert.Equal(t, "ML-DSA-87", resultKey.Alg)
 		})
 
 		t.Run("DeleteJwkSetKey after delete", func(t *testing.T) {
@@ -91,14 +91,14 @@ func TestJWKSDK(t *testing.T) {
 		t.Parallel()
 		t.Run("CreateJwkSetKey", func(t *testing.T) {
 			resultKeys, _, err := sdk.JwkAPI.CreateJsonWebKeySet(ctx, "set-foo2").CreateJsonWebKeySet(hydra.CreateJsonWebKeySet{
-				Alg: "RS256",
+				Alg: "ML-DSA-87",
 				Kid: "key-bar",
 				Use: "sig",
 			}).Execute()
 			require.NoError(t, err)
 			require.Len(t, resultKeys.Keys, 1)
 			assert.Equal(t, expectedKid, resultKeys.Keys[0].Kid)
-			assert.Equal(t, "RS256", resultKeys.Keys[0].Alg)
+			assert.Equal(t, "ML-DSA-87", resultKeys.Keys[0].Alg)
 		})
 
 		resultKeys, _, err := sdk.JwkAPI.GetJsonWebKeySet(ctx, "set-foo2").Execute()
@@ -107,11 +107,11 @@ func TestJWKSDK(t *testing.T) {
 			if reg.Config().HSMEnabled() {
 				require.Len(t, resultKeys.Keys, 1)
 				assert.Equal(t, expectedKid, resultKeys.Keys[0].Kid)
-				assert.Equal(t, "RS256", resultKeys.Keys[0].Alg)
+				assert.Equal(t, "ML-DSA-87", resultKeys.Keys[0].Alg)
 			} else {
 				require.Len(t, resultKeys.Keys, 1)
 				assert.Equal(t, expectedKid, resultKeys.Keys[0].Kid)
-				assert.Equal(t, "RS256", resultKeys.Keys[0].Alg)
+				assert.Equal(t, "ML-DSA-87", resultKeys.Keys[0].Alg)
 			}
 		})
 
@@ -120,13 +120,13 @@ func TestJWKSDK(t *testing.T) {
 				t.Skip("Skipping test. Keys cannot be updated when Hardware Security Module is enabled")
 			}
 			require.Len(t, resultKeys.Keys, 1)
-			resultKeys.Keys[0].Alg = "ES256"
+			resultKeys.Keys[0].Alg = "ML-DSA-87"
 
 			result, _, err := sdk.JwkAPI.SetJsonWebKeySet(ctx, "set-foo2").JsonWebKeySet(*resultKeys).Execute()
 			require.NoError(t, err)
 			require.Len(t, result.Keys, 1)
 			assert.Equal(t, expectedKid, result.Keys[0].Kid)
-			assert.Equal(t, "ES256", result.Keys[0].Alg)
+			assert.Equal(t, "ML-DSA-87", result.Keys[0].Alg)
 		})
 
 		t.Run("DeleteJwkSet", func(t *testing.T) {

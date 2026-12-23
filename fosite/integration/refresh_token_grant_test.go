@@ -49,15 +49,15 @@ func TestRefreshTokenFlow(t *testing.T) {
 	}
 	fc := new(fosite.Config)
 	fc.RefreshTokenLifespan = -1
-	fc.GlobalSecret = []byte("some-secret-thats-random-some-secret-thats-random-")
-	f := compose.ComposeAllEnabled(fc, fositeStore, gen.MustRSAKey())
+	fc.GlobalSecret = []byte("some-secret-thats-random-some-secret-thats-random-some-secret-0123456789")
+	f := compose.ComposeAllEnabled(fc, fositeStore, gen.MustMLDSA87Key())
 	ts := mockServer(t, f, session)
 
 	fositeStore.Clients["my-client"].(*fosite.DefaultClient).RedirectURIs[0] = ts.URL + "/callback"
 
 	refreshCheckClient := &fosite.DefaultClient{
 		ID:            "refresh-client",
-		Secret:        []byte(`$2a$10$IxMdI6d.LIRZPpSfEwNoeu4rY3FhDREsxFJXikcgdRRAStxUlsuEO`), // = "foobar"
+		Secret:        []byte(`$pbkdf2-sha512$i=210000,l=64$a2xhd3UtZXhhbXBsZS0wMQ$gD/i77rPfogwtUffZ0y3E6YOVUPntyD7xJ5+EWbAoIUEsCfcSbAw2Hu68Pp1luhLagZdH/8n6hoxqbkGqtHo9w`), // = "foobar"
 		RedirectURIs:  []string{ts.URL + "/callback"},
 		ResponseTypes: []string{"id_token", "code", "token", "token code", "id_token code", "token id_token", "token code id_token"},
 		GrantTypes:    []string{"implicit", "refresh_token", "authorization_code", "password", "client_credentials"},
@@ -158,8 +158,8 @@ func TestRefreshTokenFlow(t *testing.T) {
 			setup: func(t *testing.T, c *oauth2.Config) {
 				fc = new(fosite.Config)
 				fc.RefreshTokenLifespan = time.Nanosecond
-				fc.GlobalSecret = []byte("some-secret-thats-random-some-secret-thats-random-")
-				f = compose.ComposeAllEnabled(fc, fositeStore, gen.MustRSAKey())
+				fc.GlobalSecret = []byte("some-secret-thats-random-some-secret-thats-random-some-secret-0123456789")
+				f = compose.ComposeAllEnabled(fc, fositeStore, gen.MustMLDSA87Key())
 				ts := mockServer(t, f, session)
 
 				*c = *newOAuth2Client(ts)
@@ -173,8 +173,8 @@ func TestRefreshTokenFlow(t *testing.T) {
 			setup: func(t *testing.T, c *oauth2.Config) {
 				fc = new(fosite.Config)
 				fc.RefreshTokenLifespan = time.Minute
-				fc.GlobalSecret = []byte("some-secret-thats-random-some-secret-thats-random-")
-				f = compose.ComposeAllEnabled(fc, fositeStore, gen.MustRSAKey())
+				fc.GlobalSecret = []byte("some-secret-thats-random-some-secret-thats-random-some-secret-0123456789")
+				f = compose.ComposeAllEnabled(fc, fositeStore, gen.MustMLDSA87Key())
 				ts := mockServer(t, f, session)
 
 				*c = *newOAuth2Client(ts)

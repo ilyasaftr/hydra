@@ -42,8 +42,8 @@ oidc:
 
 oauth2:
   hashers:
-    bcrypt:
-      cost: 4
+    pbkdf2:
+      iterations: 210000
   session:
     encrypt_at_rest: false
 

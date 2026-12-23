@@ -5,7 +5,7 @@ package sql
 
 import (
 	"context"
-	"crypto/sha256"
+	"crypto/sha512"
 	"database/sql"
 	"encoding/hex"
 	"encoding/json"
@@ -405,7 +405,7 @@ func (p *Persister) flushInactiveTokens(ctx context.Context, notAfter time.Time,
 func toEventOptions(requester fosite.Requester) []trace.EventOption {
 	sub := ""
 	if requester.GetSession() != nil {
-		hash := sha256.Sum256([]byte(requester.GetSession().GetSubject()))
+		hash := sha512.Sum512([]byte(requester.GetSession().GetSubject()))
 		sub = hex.EncodeToString(hash[:])
 	}
 	return []trace.EventOption{

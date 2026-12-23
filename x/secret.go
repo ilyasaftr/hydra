@@ -4,7 +4,7 @@
 package x
 
 import (
-	"crypto/sha256"
+	"crypto/sha512"
 
 	"github.com/ory/x/randx"
 )
@@ -19,19 +19,15 @@ func GenerateSecret(length int) ([]byte, error) {
 	return []byte(string(secret)), nil
 }
 
-// HashStringSecret hashes the secret for consumption by the AEAD encryption algorithm which expects exactly 32 bytes.
-//
-// The system secret is being hashed to always match exactly the 32 bytes required by AEAD, even if the secret is long or
-// shorter.
+// HashStringSecret hashes the secret with SHA-512, yielding the 64-byte key material
+// used for HMAC-SHA-512 and as HKDF-SHA-512 input for AEAD keys.
 func HashStringSecret(secret string) []byte {
 	return HashByteSecret([]byte(secret))
 }
 
-// HashByteSecret hashes the secret for consumption by the AEAD encryption algorithm which expects exactly 32 bytes.
-//
-// The system secret is being hashed to always match exactly the 32 bytes required by AEAD, even if the secret is long or
-// shorter.
+// HashByteSecret hashes the secret with SHA-512, yielding the 64-byte key material
+// used for HMAC-SHA-512 and as HKDF-SHA-512 input for AEAD keys.
 func HashByteSecret(secret []byte) []byte {
-	r := sha256.Sum256(secret)
+	r := sha512.Sum512(secret)
 	return r[:]
 }

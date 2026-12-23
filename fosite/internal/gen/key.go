@@ -6,9 +6,21 @@ package gen
 import (
 	"crypto/ecdsa"
 	"crypto/elliptic"
+	"crypto/mldsa"
 	"crypto/rand"
 	"crypto/rsa"
 )
+
+// Test key generation helpers. MustMLDSA87Key is the signing key for
+// tests; the classical helpers exist only as rejection fixtures
+// (classical algorithms are not accepted anywhere in production).
+func MustMLDSA87Key() *mldsa.PrivateKey {
+	key, err := mldsa.GenerateKey(mldsa.MLDSA87())
+	if err != nil {
+		panic(err)
+	}
+	return key
+}
 
 func MustRSAKey() *rsa.PrivateKey {
 	// #nosec

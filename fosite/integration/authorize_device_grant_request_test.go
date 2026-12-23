@@ -30,9 +30,9 @@ func deviceAuth(t *testing.T) {
 	fc := &fosite.Config{
 		DeviceVerificationURL: "https://example.com/",
 		RefreshTokenLifespan:  -1,
-		GlobalSecret:          []byte("some-secret-thats-random-some-secret-thats-random-"),
+		GlobalSecret:          []byte("some-secret-thats-random-some-secret-thats-random-some-secret-0123456789"),
 	}
-	f := compose.ComposeAllEnabled(fc, fositeStore, gen.MustRSAKey())
+	f := compose.ComposeAllEnabled(fc, fositeStore, gen.MustMLDSA87Key())
 	ts := mockServer(t, f, session)
 	defer ts.Close()
 
@@ -128,10 +128,10 @@ func exchangeForAccessToken(t *testing.T) {
 	fc := &fosite.Config{
 		DeviceVerificationURL:          "https://example.com/",
 		RefreshTokenLifespan:           -1,
-		GlobalSecret:                   []byte("some-secret-thats-random-some-secret-thats-random-"),
+		GlobalSecret:                   []byte("some-secret-thats-random-some-secret-thats-random-some-secret-0123456789"),
 		DeviceAuthTokenPollingInterval: -1,
 	}
-	f := compose.ComposeAllEnabled(fc, fositeStore, gen.MustRSAKey())
+	f := compose.ComposeAllEnabled(fc, fositeStore, gen.MustMLDSA87Key())
 	ts := mockServer(t, f, session)
 
 	for _, c := range []struct {
@@ -196,7 +196,7 @@ func exchangeForAccessToken(t *testing.T) {
 			clientID := uuidx.NewV4().String()
 			fCl := &fosite.DefaultClient{
 				ID:         clientID,
-				Secret:     []byte(`$2a$10$IxMdI6d.LIRZPpSfEwNoeu4rY3FhDREsxFJXikcgdRRAStxUlsuEO`), // = "foobar"
+				Secret:     []byte(`$pbkdf2-sha512$i=210000,l=64$a2xhd3UtZXhhbXBsZS0wMQ$gD/i77rPfogwtUffZ0y3E6YOVUPntyD7xJ5+EWbAoIUEsCfcSbAw2Hu68Pp1luhLagZdH/8n6hoxqbkGqtHo9w`), // = "foobar"
 				GrantTypes: []string{"urn:ietf:params:oauth:grant-type:device_code", "refresh_token"},
 				Scopes:     []string{"fosite", "offline", "openid"},
 				Audience:   []string{tokenURL},

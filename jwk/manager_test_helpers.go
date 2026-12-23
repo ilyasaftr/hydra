@@ -200,7 +200,7 @@ func TestHelperManagerGenerateAndPersistKeySet(m Manager, alg string, parallel b
 func TestHelperNID(t1ValidNID, t2InvalidNID Manager) func(t *testing.T) {
 	return func(t *testing.T) {
 		ctx := context.Background()
-		jwks, err := GenerateJWK(jose.RS256, "2022-03-11-ks-1-kid", "test")
+		jwks, err := GenerateJWK(jose.MLDSA87, "2022-03-11-ks-1-kid", "test")
 		require.NoError(t, err)
 		require.Error(t, t2InvalidNID.AddKey(ctx, "2022-03-11-k-1", &jwks.Keys[0]))
 		require.NoError(t, t1ValidNID.AddKey(ctx, "2022-03-11-k-1", &jwks.Keys[0]))
@@ -208,9 +208,9 @@ func TestHelperNID(t1ValidNID, t2InvalidNID Manager) func(t *testing.T) {
 		require.NoError(t, t1ValidNID.AddKeySet(ctx, "2022-03-11-ks-1", jwks))
 		require.NoError(t, t2InvalidNID.DeleteKey(ctx, "2022-03-11-ks-1", jwks.Keys[0].KeyID)) // Delete doesn't report error if key doesn't exist
 		require.NoError(t, t1ValidNID.DeleteKey(ctx, "2022-03-11-ks-1", jwks.Keys[0].KeyID))
-		_, err = t2InvalidNID.GenerateAndPersistKeySet(ctx, "2022-03-11-ks-2", "2022-03-11-ks-2-kid", "RS256", "sig")
+		_, err = t2InvalidNID.GenerateAndPersistKeySet(ctx, "2022-03-11-ks-2", "2022-03-11-ks-2-kid", "ML-DSA-87", "sig")
 		require.Error(t, err)
-		gks2, err := t1ValidNID.GenerateAndPersistKeySet(ctx, "2022-03-11-ks-2", "2022-03-11-ks-2-kid", "RS256", "sig")
+		gks2, err := t1ValidNID.GenerateAndPersistKeySet(ctx, "2022-03-11-ks-2", "2022-03-11-ks-2-kid", "ML-DSA-87", "sig")
 		require.NoError(t, err)
 
 		_, err = t1ValidNID.GetKey(ctx, "2022-03-11-ks-2", gks2.Keys[0].KeyID)

@@ -22,7 +22,7 @@ import (
 )
 
 // expose key to verify id_token
-var key = gen.MustRSAKey()
+var key = gen.MustMLDSA87Key()
 
 var oidcParameters = []string{
 	"grant_type",

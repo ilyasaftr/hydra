@@ -584,7 +584,7 @@ func (f *Flow) AfterSave(_ *pop.Connection) {
 }
 
 type CipherProvider interface {
-	FlowCipher() *aead.XChaCha20Poly1305
+	FlowCipher() *aead.AESGCM
 }
 
 // ToDeviceChallenge converts the flow into a device challenge.

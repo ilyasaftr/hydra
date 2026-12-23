@@ -7,7 +7,7 @@ import (
 	"context"
 	"crypto"
 	"crypto/mldsa"
-	"crypto/sha256"
+	"crypto/sha512"
 	"crypto/subtle"
 	"encoding/base64"
 	"encoding/json"
@@ -31,8 +31,10 @@ import (
 // device authorization grant. It is not an implementation of any IETF
 // draft for DPoP in the device flow; the profile is:
 //
-//   - The client binds a code to its key by sending dpop_jkt (the RFC 7638
-//     SHA-256 thumbprint of its public key) at authorization time: on the
+//   - The client binds a code to its key by sending dpop_jkt (the
+//     SHA-512 JWK thumbprint of its public key, jkt#S512 per
+//     draft-skokan-oauth-additional-hashes-04, named by
+//     dpop_jkt_method=S512) at authorization time: on the
 //     authorization request for the code flow, or at device authorization
 //     time for the device flow. Clients listed in the required-clients
 //     configuration, and clients registered with the RFC 9449 section 5
@@ -45,12 +47,12 @@ import (
 //   - Redeeming a bound code (a device-code poll, or the authorization
 //     code token exchange) must carry a fresh DPoP proof signed by the
 //     bound key. In addition to the RFC 9449 proof checks, the proof must
-//     contain c_s256, the base64url SHA-256 hash of the code as presented
+//     contain c_s512, the base64url SHA-512 hash of the code as presented
 //     (the OpenID Connect Key Binding code hash), so a proof cannot be
 //     replayed against another code.
-//   - Only ML-DSA-44 proofs with an embedded public AKP JWK are accepted
-//     (pure post-quantum; ES256 was dropped in the dev phase, and
-//     ML-DSA-65/87 proofs exceed the 8 KiB header cap). The optional
+//   - Only ML-DSA-87 proofs with an embedded public AKP JWK are accepted
+//     (CNSA-2.0-aligned profile; the proof cap is 16 KiB to fit them).
+//     The optional
 //     exp/nbf claims and JWK use member that common DPoP libraries
 //     emit are tolerated and validated; everything else outside the
 //     allowlists is still rejected.
@@ -72,14 +74,14 @@ import (
 //     allowed_algorithms, proof_max_age, proof_max_skew,
 //     replay_protection, nonce_lifetime), mirroring upstream Ory's
 //     shape.
-//     dpop_required_clients, dpop_jkt, and c_s256 are Klawu extensions
+//     dpop_required_clients, dpop_jkt, and c_s512 are Klawu extensions
 //     with no upstream equivalent; dpop_bound_access_tokens_required is
 //     the standard RFC 9449 client metadata member.
 //   - Bound tokens are labeled token_type "DPoP" in the token response
 //     (RFC 9449 section 5) and in introspection (section 6.2), with
-//     cnf.jkt as a top-level claim in JWT access tokens (section 6.1)
+//     cnf jkt#S512 as a top-level claim in JWT access tokens (section 6.1)
 //     and in introspection. Unbound tokens keep the existing bearer
-//     label. A resource server must still check cnf.jkt and require a
+//     label. A resource server must still check cnf jkt#S512 and require a
 //     proof from that key before accepting a bound token.
 //
 // A stolen code is therefore useless without the bound private key, and
@@ -91,10 +93,10 @@ const (
 	Header = "DPoP"
 
 	// maxProofSize bounds proof parsing work per request.
-	maxProofSize = 8 << 10
+	maxProofSize = 16 << 10
 
 	// Algorithm is the only DPoP signature algorithm this build verifies.
-	Algorithm = "ML-DSA-44"
+	Algorithm = fosite.SigningAlgorithm
 
 	// proofMaxLifetime bounds exp-iat when an exp claim is present, so a
 	// proof cannot declare a validity window far beyond the iat window.
@@ -145,7 +147,7 @@ func Policy(ctx context.Context, config any) fosite.DPoPConfig {
 }
 
 // validatePolicy fails closed on configuration this build cannot honor:
-// an algorithm other than ML-DSA-44, a replay mode other than jti or
+// an algorithm other than ML-DSA-87, a replay mode other than jti or
 // nonce, or nonsensical proof and nonce windows. Silently ignoring
 // such values would advertise or accept something different from what
 // was configured.
@@ -245,12 +247,21 @@ func ValidateBindingParameter(form url.Values, required bool, requiredHint strin
 	if len(values) > 1 {
 		return "", errorsx.WithStack(fosite.ErrInvalidRequest.WithHint("The dpop_jkt parameter must not be sent more than once."))
 	}
+	methods := form[fosite.DPoPJKTMethodFormParameter]
+	if len(methods) > 1 {
+		return "", errorsx.WithStack(fosite.ErrInvalidRequest.WithHint("The dpop_jkt_method parameter must not be sent more than once."))
+	}
 	jkt := ""
 	if len(values) == 1 {
 		jkt = values[0]
 		if !ValidJKT(jkt) {
-			return "", errorsx.WithStack(fosite.ErrInvalidRequest.WithHint("The dpop_jkt parameter must be the base64url-encoded SHA-256 thumbprint of the DPoP public key."))
+			return "", errorsx.WithStack(fosite.ErrInvalidRequest.WithHint("The dpop_jkt parameter must be the base64url-encoded SHA-512 thumbprint of the DPoP public key."))
 		}
+		if len(methods) != 1 || methods[0] != fosite.DPoPJKTMethodS512 {
+			return "", errorsx.WithStack(fosite.ErrInvalidRequest.WithHint("The dpop_jkt parameter must be accompanied by dpop_jkt_method=S512."))
+		}
+	} else if len(methods) == 1 {
+		return "", errorsx.WithStack(fosite.ErrInvalidRequest.WithHint("The dpop_jkt_method parameter must not be sent without dpop_jkt."))
 	}
 	if jkt == "" && required {
 		return "", errorsx.WithStack(fosite.ErrInvalidRequest.WithHint(requiredHint))
@@ -319,7 +330,7 @@ func VerifyBoundCode(ctx context.Context, storage, config any, jkt, code string)
 // DPoP-bound refresh token at the token endpoint, consuming the proof
 // jti on success. Without it a stolen bound refresh token could mint
 // fresh bound access tokens indefinitely, even though using them needs
-// the key. The proof carries no c_s256 (there is no code) and, in
+// the key. The proof carries no c_s512 (there is no code) and, in
 // nonce replay-protection mode, must carry a fresh server nonce, so
 // the client gets the same use_dpop_nonce round trip as code
 // redemption. Error mapping matches VerifyBoundCode, and a failed
@@ -370,7 +381,7 @@ func VerifyBoundRefresh(ctx context.Context, storage, config any, client fosite.
 //
 // On success the binding is recorded on the requester exactly as code
 // redemption records it: the server-stamped dpop_jkt form value
-// (overwriting any client-supplied one) and the session cnf.jkt extra
+// (overwriting any client-supplied one) and the session cnf jkt#S512 extra
 // claim, so token_type, introspection, and refresh retention work
 // unchanged. Callers must persist the requester with the dpop_jkt form
 // value retained (Sanitize allowlist) and label the response with
@@ -408,14 +419,15 @@ func IssuerEndpoint(ctx context.Context, config any, path string) string {
 	return fosite.DPoPEndpointURL(ctx, config, path)
 }
 
-// ValidJKT reports whether s is a well-formed RFC 7638 SHA-256 thumbprint:
-// 43 base64url characters decoding to 32 bytes, in canonical encoding.
+// ValidJKT reports whether s is a well-formed SHA-512 JWK thumbprint
+// (jkt#S512): 86 base64url characters decoding to 64 bytes, in
+// canonical encoding.
 func ValidJKT(s string) bool {
-	if len(s) != 43 {
+	if len(s) != 86 {
 		return false
 	}
 	b, err := base64.RawURLEncoding.DecodeString(s)
-	return err == nil && len(b) == sha256.Size &&
+	return err == nil && len(b) == sha512.Size &&
 		base64.RawURLEncoding.EncodeToString(b) == s
 }
 
@@ -425,11 +437,11 @@ type Expectation struct {
 	HTU string
 	// BoundJKT is the thumbprint the proof key must match.
 	BoundJKT string
-	// Code is the code as presented, hashed into the c_s256 claim when
+	// Code is the code as presented, hashed into the c_s512 claim when
 	// RequireCodeHash is set.
 	Code string
-	// RequireCodeHash requires the c_s256 claim to hash Code. It is false
-	// at device authorization time, where no code exists yet and c_s256
+	// RequireCodeHash requires the c_s512 claim to hash Code. It is false
+	// at device authorization time, where no code exists yet and c_s512
 	// must be absent.
 	RequireCodeHash bool
 	// RequireNonce requires a fresh server-issued nonce in the proof
@@ -477,7 +489,7 @@ func verifyProof(ctx context.Context, storage, config any, headers []string, exp
 	}
 
 	// Verify the signature with go-jose, restricted to the configured
-	// allowlist (ML-DSA-44 only in this build), and read the claims
+	// allowlist (ML-DSA-87 only in this build), and read the claims
 	// from the verified payload only.
 	allowed := make([]jose.SignatureAlgorithm, len(cfg.AllowedAlgorithms))
 	for i, alg := range cfg.AllowedAlgorithms {
@@ -533,8 +545,8 @@ func verifyProof(ctx context.Context, storage, config any, headers []string, exp
 }
 
 // proofKey validates the JOSE header and returns the embedded public key and
-// its RFC 7638 thumbprint. Only typ, alg and jwk header parameters are
-// allowed, and the JWK must be a public ML-DSA-44 AKP key with no private
+// its SHA-512 (jkt#S512) thumbprint. Only typ, alg and jwk header parameters are
+// allowed, and the JWK must be a public ML-DSA-87 AKP key with no private
 // parameters (RFC 9449 section 4.2, RFC 9964). The optional JWK use member
 // that common DPoP libraries emit is tolerated only as sig; kid, crit
 // and any other extra parameter are still rejected.
@@ -576,18 +588,18 @@ func proofKey(proof string, cfg fosite.DPoPConfig) (*mldsa.PublicKey, string, er
 		return nil, "", errors.New("dpop proof jwk use must be sig")
 	}
 	if jwk["kty"] != "AKP" || jwk["alg"] != Algorithm {
-		return nil, "", errors.New("dpop proof jwk must be an AKP ML-DSA-44 key")
+		return nil, "", errors.New("dpop proof jwk must be an AKP ML-DSA-87 key")
 	}
 	raw, err := base64.RawURLEncoding.DecodeString(jwk["pub"])
-	if err != nil || len(raw) != mldsa.MLDSA44().PublicKeySize() ||
+	if err != nil || len(raw) != mldsa.MLDSA87().PublicKeySize() ||
 		base64.RawURLEncoding.EncodeToString(raw) != jwk["pub"] {
 		return nil, "", errors.New("dpop proof jwk pub is malformed")
 	}
-	pub, err := mldsa.NewPublicKey(mldsa.MLDSA44(), raw)
+	pub, err := mldsa.NewPublicKey(mldsa.MLDSA87(), raw)
 	if err != nil {
 		return nil, "", errors.New("dpop proof jwk pub is malformed")
 	}
-	thumbprint, err := (&jose.JSONWebKey{Key: pub, Algorithm: Algorithm}).Thumbprint(crypto.SHA256)
+	thumbprint, err := (&jose.JSONWebKey{Key: pub, Algorithm: Algorithm}).Thumbprint(crypto.SHA512)
 	if err != nil {
 		return nil, "", fmt.Errorf("thumbprint dpop proof key: %w", err)
 	}
@@ -603,7 +615,7 @@ type proofClaims struct {
 	hasExp   bool
 	nbf      time.Time
 	hasNBF   bool
-	cS256    string
+	cS512    string
 	hasCS    bool
 	nonce    string
 	hasNonce bool
@@ -615,19 +627,19 @@ func parseProofClaims(payload []byte) (*proofClaims, error) {
 		return nil, fmt.Errorf("parse dpop proof claims: %w", err)
 	}
 	for name := range raw {
-		if !slices.Contains([]string{"jti", "htm", "htu", "iat", "exp", "nbf", "c_s256", "nonce"}, name) {
+		if !slices.Contains([]string{"jti", "htm", "htu", "iat", "exp", "nbf", "c_s512", "nonce"}, name) {
 			return nil, fmt.Errorf("dpop proof claim %q is not allowed", name)
 		}
 	}
 	c := &proofClaims{}
-	for name, dst := range map[string]*string{"jti": &c.jti, "htm": &c.htm, "htu": &c.htu, "c_s256": &c.cS256, "nonce": &c.nonce} {
+	for name, dst := range map[string]*string{"jti": &c.jti, "htm": &c.htm, "htu": &c.htu, "c_s512": &c.cS512, "nonce": &c.nonce} {
 		if v, ok := raw[name]; ok {
 			if err := json.Unmarshal(v, dst); err != nil {
 				return nil, fmt.Errorf("dpop proof claim %q must be a string", name)
 			}
 		}
 	}
-	_, c.hasCS = raw["c_s256"]
+	_, c.hasCS = raw["c_s512"]
 	_, c.hasNonce = raw["nonce"]
 	if c.hasNonce && (c.nonce == "" || len(c.nonce) > maxJTICharCount) {
 		return nil, errors.New("dpop proof nonce is empty or too long")
@@ -679,14 +691,14 @@ func (c *proofClaims) validate(exp Expectation, now time.Time, cfg fosite.DPoPCo
 	}
 	if !exp.RequireCodeHash {
 		if c.hasCS {
-			return errors.New("dpop proof c_s256 is not applicable for this request")
+			return errors.New("dpop proof c_s512 is not applicable for this request")
 		}
 		return nil
 	}
-	sum := sha256.Sum256([]byte(exp.Code))
+	sum := sha512.Sum512([]byte(exp.Code))
 	want := base64.RawURLEncoding.EncodeToString(sum[:])
-	if !c.hasCS || subtle.ConstantTimeCompare([]byte(c.cS256), []byte(want)) != 1 {
-		return errors.New("dpop proof c_s256 does not match the code")
+	if !c.hasCS || subtle.ConstantTimeCompare([]byte(c.cS512), []byte(want)) != 1 {
+		return errors.New("dpop proof c_s512 does not match the code")
 	}
 	return nil
 }

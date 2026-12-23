@@ -184,13 +184,13 @@ func TestAuthorizeImplicit_DPoPBoundTokenType(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	t.Cleanup(ctrl.Finish)
 
-	const jkt = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+	const jkt = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
 	areq := fosite.NewAuthorizeRequest()
 	areq.Session = new(fosite.DefaultSession)
 	areq.State = "state"
 	areq.GrantedScope = fosite.Arguments{"scope"}
 	areq.ResponseTypes = fosite.Arguments{"token"}
-	areq.Form = url.Values{fosite.DPoPJKTFormParameter: {jkt}}
+	areq.Form = url.Values{fosite.DPoPJKTFormParameter: {jkt}, fosite.DPoPJKTMethodFormParameter: {fosite.DPoPJKTMethodS512}}
 	areq.Client = &fosite.DefaultClient{
 		GrantTypes:    fosite.Arguments{"implicit"},
 		ResponseTypes: fosite.Arguments{"token"},

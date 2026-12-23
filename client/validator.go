@@ -24,20 +24,7 @@ import (
 	"github.com/ory/x/ipx"
 )
 
-var supportedAuthTokenSigningAlgs = []string{
-	"RS256",
-	"RS384",
-	"RS512",
-	"PS256",
-	"PS384",
-	"PS512",
-	"ES256",
-	"ES384",
-	"ES512",
-	"ML-DSA-44",
-	"ML-DSA-65",
-	"ML-DSA-87",
-}
+var supportedAuthTokenSigningAlgs = []string{fosite.SigningAlgorithm}
 
 func isSupportedAuthTokenSigningAlg(alg string) bool {
 	return slices.Contains(supportedAuthTokenSigningAlgs, alg)
@@ -73,7 +60,7 @@ func (v *Validator) Validate(ctx context.Context, c *Client) error {
 			return errors.WithStack(ErrInvalidClientMetadata.WithHint("When token_endpoint_auth_method is 'private_key_jwt', either jwks or jwks_uri must be set."))
 		}
 		if c.TokenEndpointAuthSigningAlgorithm != "" && !isSupportedAuthTokenSigningAlg(c.TokenEndpointAuthSigningAlgorithm) {
-			return errors.WithStack(ErrInvalidClientMetadata.WithHint("Only RS256, RS384, RS512, PS256, PS384, PS512, ES256, ES384, ES512, ML-DSA-44, ML-DSA-65 and ML-DSA-87 are supported as algorithms for private key authentication."))
+			return errors.WithStack(ErrInvalidClientMetadata.WithHint("Only ML-DSA-87 is supported as algorithm for private key authentication."))
 		}
 	}
 
@@ -178,27 +165,18 @@ func (v *Validator) Validate(ctx context.Context, c *Client) error {
 	}
 
 	if c.UserinfoSignedResponseAlg == "" {
-		c.UserinfoSignedResponseAlg = "none"
+		c.UserinfoSignedResponseAlg = fosite.SigningAlgorithm
+	}
+	if c.RequestObjectSigningAlgorithm != "" && c.RequestObjectSigningAlgorithm != fosite.SigningAlgorithm {
+		return errors.WithStack(ErrInvalidClientMetadata.WithHint("Field request_object_signing_alg must be ML-DSA-87 or omitted."))
 	}
 
-	// Upstream rule: userinfo_signed_response_alg must be none or
-	// equal the ID-token signing key algorithm. The validator has no
-	// key access, so it admits the algorithms a signing key can have
-	// here and the userinfo handler enforces equality with the
-	// actual key at signing time.
-	if !slices.Contains([]string{
-		"none",
-		"RS256", "RS384", "RS512",
-		"PS256", "PS384", "PS512",
-		"ES256", "ES384", "ES512",
-		"EdDSA",
-		"ML-DSA-44", "ML-DSA-65", "ML-DSA-87",
-	}, c.UserinfoSignedResponseAlg) {
-		return errors.WithStack(ErrInvalidClientMetadata.WithHint("Field userinfo_signed_response_alg must be 'none' or a supported signing algorithm matching the ID token signing key algorithm."))
+	if c.UserinfoSignedResponseAlg != fosite.SigningAlgorithm {
+		return errors.WithStack(ErrInvalidClientMetadata.WithHint("Field userinfo_signed_response_alg must be ML-DSA-87 or omitted; alg=none is not supported."))
 	}
 
 	if c.IDTokenSignedResponseAlg != "" && !slices.Contains(fosite.SigningAlgorithms, c.IDTokenSignedResponseAlg) {
-		return errors.WithStack(ErrInvalidClientMetadata.WithHint("Field id_token_signed_response_alg must be a supported signing algorithm (RS256, RS384, RS512, PS256, PS384, PS512, ES256, ES384, ES512, EdDSA, ML-DSA-44, ML-DSA-65 or ML-DSA-87), or omitted for the configured default."))
+		return errors.WithStack(ErrInvalidClientMetadata.WithHint("Field id_token_signed_response_alg must be ML-DSA-87 or omitted."))
 	}
 
 	redirs := make([]*url.URL, len(c.RedirectURIs))

@@ -23,7 +23,7 @@ func TestGetJWKS(t *testing.T) {
 	reg := setup(t, c)
 
 	set := uuid.Must(uuid.NewV4()).String()
-	_ = createJWK(t, reg, set, "ES256")
+	_ = createJWK(t, reg, set, "ML-DSA-87")
 
 	t.Run("case=gets jwks", func(t *testing.T) {
 		actual := gjson.Parse(cmdx.ExecNoErr(t, c, set))
@@ -41,8 +41,8 @@ func TestGetJWKS(t *testing.T) {
 			t.Skip("Skipping test. When Hardware Security Module is enabled, generating a key set replaces any existing keys in the set, so a set never holds more than one key.")
 		}
 		multiSet := uuid.Must(uuid.NewV4()).String()
-		k1 := createJWK(t, reg, multiSet, "ES256")
-		k2 := createJWK(t, reg, multiSet, "ES256")
+		k1 := createJWK(t, reg, multiSet, "ML-DSA-87")
+		k2 := createJWK(t, reg, multiSet, "ML-DSA-87")
 
 		actual := gjson.Parse(cmdx.ExecNoErr(t, c, multiSet))
 		assert.Equal(t, multiSet, actual.Get("set").String(), actual.Raw)
@@ -58,7 +58,7 @@ func TestGetJWKS(t *testing.T) {
 
 	t.Run("case=gets keys from multiple sets with per-key set names", func(t *testing.T) {
 		otherSet := uuid.Must(uuid.NewV4()).String()
-		otherKey := createJWK(t, reg, otherSet, "ES256")
+		otherKey := createJWK(t, reg, otherSet, "ML-DSA-87")
 
 		actual := gjson.Parse(cmdx.ExecNoErr(t, c, set, otherSet))
 		assert.False(t, actual.Get("set").Exists(), "no single top-level set name exists for keys merged from multiple sets: %s", actual.Raw)

@@ -103,32 +103,19 @@ func TestRequiredClients(t *testing.T) {
 	assert.Equal(t, []string{"a", "klawu-cli", "b"}, dpop.RequiredClients(ctx, cfg))
 }
 
-type metadataClient struct {
-	fosite.DefaultClient
-	metadata string
-}
-
-func (c *metadataClient) GetMetadata() []byte { return []byte(c.metadata) }
-
 func TestClientMustBind(t *testing.T) {
 	ctx := context.Background()
 	cfg := &fosite.Config{DPoPRequiredClients: []string{"klawu-cli"}}
 
-	assert.True(t, dpop.ClientMustBind(ctx, cfg, &metadataClient{
-		DefaultClient: fosite.DefaultClient{ID: "klawu-cli"}, metadata: `{}`,
-	}), "config-listed client must bind")
-	assert.True(t, dpop.ClientMustBind(ctx, cfg, &metadataClient{
-		DefaultClient: fosite.DefaultClient{ID: "third-party"},
-		metadata:      `{"klawu_dpop_bound": true}`,
-	}), "metadata-bound client must bind without a config edit")
-	assert.False(t, dpop.ClientMustBind(ctx, cfg, &metadataClient{
-		DefaultClient: fosite.DefaultClient{ID: "third-party"},
-		metadata:      `{"klawu_dpop_bound": false}`,
-	}))
-	assert.False(t, dpop.ClientMustBind(ctx, cfg, &metadataClient{
-		DefaultClient: fosite.DefaultClient{ID: "third-party"}, metadata: `not json`,
+	assert.True(t, dpop.ClientMustBind(ctx, cfg, &fosite.DefaultClient{ID: "klawu-cli"}),
+		"config-listed client must bind")
+	assert.True(t, dpop.ClientMustBind(ctx, cfg, &fosite.DefaultClient{
+		ID: "third-party", DPoPBoundAccessTokensRequired: true,
+	}), "dpop_bound_access_tokens_required client must bind without a config edit")
+	assert.False(t, dpop.ClientMustBind(ctx, cfg, &fosite.DefaultClient{
+		ID: "third-party", DPoPBoundAccessTokensRequired: false,
 	}))
 	assert.False(t, dpop.ClientMustBind(ctx, cfg, &fosite.DefaultClient{ID: "third-party"}),
-		"client without metadata support and not config-listed may opt in")
+		"client without the metadata and not config-listed may opt in")
 	assert.False(t, dpop.ClientMustBind(ctx, cfg, nil))
 }

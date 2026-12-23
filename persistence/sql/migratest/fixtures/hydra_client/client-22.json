@@ -16,6 +16,7 @@
     "contact-22_2"
   ],
   "CreatedAt": "2022-02-15T22:20:23Z",
+  "DPoPBoundAccessTokensRequired": false,
   "FrontChannelLogoutSessionRequired": true,
   "FrontChannelLogoutURI": "http://front_logout/22",
   "GrantTypes": [

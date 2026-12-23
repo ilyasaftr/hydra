@@ -13,6 +13,7 @@
     "contact-0012_1"
   ],
   "CreatedAt": "2022-02-15T22:20:20Z",
+  "DPoPBoundAccessTokensRequired": false,
   "FrontChannelLogoutSessionRequired": false,
   "FrontChannelLogoutURI": "",
   "GrantTypes": [

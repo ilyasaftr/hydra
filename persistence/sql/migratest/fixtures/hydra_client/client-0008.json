@@ -11,6 +11,7 @@
     "contact-0008_1"
   ],
   "CreatedAt": "0001-01-01T00:00:00Z",
+  "DPoPBoundAccessTokensRequired": false,
   "FrontChannelLogoutSessionRequired": false,
   "FrontChannelLogoutURI": "",
   "GrantTypes": [

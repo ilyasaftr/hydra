@@ -73,6 +73,7 @@ CREATE TABLE `hydra_client` (
   `device_authorization_grant_refresh_token_lifespan` bigint DEFAULT NULL,
   `rotated_secrets` json DEFAULT NULL,
   `id_token_signed_response_alg` varchar(32) NOT NULL DEFAULT '',
+  `dpop_bound_access_tokens_required` tinyint(1) NOT NULL DEFAULT '0',
   PRIMARY KEY (`id`,`nid`),
   UNIQUE KEY `hydra_client_id_key` (`id`,`nid`),
   KEY `pk_deprecated` (`pk_deprecated`),

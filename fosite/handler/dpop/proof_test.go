@@ -16,6 +16,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
 	"strings"
 	"sync"
 	"testing"
@@ -327,4 +328,101 @@ func TestVerifyBoundRefresh(t *testing.T) {
 		ctxWithProof(""), store, cfg, &fosite.DefaultClient{ID: "klawu-cli"}, jkt))
 	// Unbound refresh token: no proof needed.
 	require.NoError(t, dpop.VerifyBoundRefresh(ctxWithProof(""), store, cfg, client, ""))
+}
+
+func directGrantRequest(client *fosite.DefaultClient) *fosite.AccessRequest {
+	req := fosite.NewAccessRequest(&fosite.DefaultSession{Extra: map[string]interface{}{}})
+	req.Client = client
+	req.Form = url.Values{}
+	return req
+}
+
+func ctxWithDPoPProof(proof string) context.Context {
+	req := &http.Request{Header: http.Header{}}
+	if proof != "" {
+		req.Header.Set(dpop.Header, proof)
+	}
+	return context.WithValue(context.Background(), fosite.RequestContextKey, req)
+}
+
+func TestBindDirectGrant(t *testing.T) {
+	now := time.Now().UTC()
+	key, err := mldsa.GenerateKey(mldsa.MLDSA44())
+	require.NoError(t, err)
+	jkt := thumbprint(t, key.PublicKey())
+	cfg := &fosite.Config{AccessTokenIssuer: "https://issuer.example"}
+	claims := map[string]any{
+		"jti": "direct-1",
+		"htm": "POST",
+		"htu": "https://issuer.example/oauth2/token",
+		"iat": now.Unix(),
+	}
+	proof := signProof(t, key, claims)
+	boundClient := &fosite.DefaultClient{ID: "bound", DPoPBoundAccessTokensRequired: true}
+	plainClient := &fosite.DefaultClient{ID: "plain"}
+
+	t.Run("must-bind client without proof is rejected", func(t *testing.T) {
+		err := dpop.BindDirectGrant(ctxWithDPoPProof(""), &memoryBlacklist{seen: map[string]bool{}}, cfg, directGrantRequest(boundClient))
+		assert.ErrorIs(t, err, fosite.ErrInvalidDPoPProof)
+	})
+
+	t.Run("config-listed client without proof is rejected", func(t *testing.T) {
+		listed := &fosite.Config{AccessTokenIssuer: "https://issuer.example", DPoPRequiredClients: []string{"plain"}}
+		err := dpop.BindDirectGrant(ctxWithDPoPProof(""), &memoryBlacklist{seen: map[string]bool{}}, listed, directGrantRequest(plainClient))
+		assert.ErrorIs(t, err, fosite.ErrInvalidDPoPProof)
+	})
+
+	t.Run("must-bind client with proof is bound", func(t *testing.T) {
+		req := directGrantRequest(boundClient)
+		req.Form.Set(fosite.DPoPJKTFormParameter, "client-supplied-junk")
+		require.NoError(t, dpop.BindDirectGrant(ctxWithDPoPProof(proof), &memoryBlacklist{seen: map[string]bool{}}, cfg, req))
+		assert.Equal(t, jkt, req.Form.Get(fosite.DPoPJKTFormParameter),
+			"server-stamped binding overwrites any client-supplied dpop_jkt")
+		assert.Equal(t, jkt, fosite.DPoPConfirmationJKT(req.Session))
+		assert.Equal(t, fosite.DPoPAccessToken, fosite.AccessTokenType(req))
+	})
+
+	t.Run("plain client with proof opts in", func(t *testing.T) {
+		req := directGrantRequest(plainClient)
+		require.NoError(t, dpop.BindDirectGrant(ctxWithDPoPProof(proof), &memoryBlacklist{seen: map[string]bool{}}, cfg, req))
+		assert.Equal(t, jkt, fosite.DPoPBoundJKT(req))
+	})
+
+	t.Run("plain client without proof stays unbound", func(t *testing.T) {
+		req := directGrantRequest(plainClient)
+		req.Form.Set(fosite.DPoPJKTFormParameter, "client-supplied-junk")
+		require.NoError(t, dpop.BindDirectGrant(ctxWithDPoPProof(""), &memoryBlacklist{seen: map[string]bool{}}, cfg, req))
+		assert.Empty(t, fosite.DPoPBoundJKT(req))
+	})
+
+	t.Run("invalid proof is rejected even for plain client", func(t *testing.T) {
+		err := dpop.BindDirectGrant(ctxWithDPoPProof("not-a-proof"), &memoryBlacklist{seen: map[string]bool{}}, cfg, directGrantRequest(plainClient))
+		assert.ErrorIs(t, err, fosite.ErrInvalidDPoPProof)
+	})
+}
+
+func TestVerifyBoundRefreshMustBind(t *testing.T) {
+	ctx := context.Background()
+	cfg := &fosite.Config{
+		AccessTokenIssuer:   "https://issuer.example",
+		DPoPRequiredClients: []string{"klawu-cli"},
+	}
+	store := &memoryBlacklist{seen: map[string]bool{}}
+	boundClient := &fosite.DefaultClient{ID: "bound", DPoPBoundAccessTokensRequired: true}
+	plainClient := &fosite.DefaultClient{ID: "plain"}
+	gatedClient := &fosite.DefaultClient{ID: "klawu-cli"}
+	jkt := validJKT()
+
+	// Unbound refresh token of a must-bind client is rejected, whether
+	// must-bind comes from registration metadata or the config list.
+	assert.ErrorIs(t, dpop.VerifyBoundRefresh(ctx, store, cfg, boundClient, ""), fosite.ErrInvalidGrant)
+	assert.ErrorIs(t, dpop.VerifyBoundRefresh(ctx, store, cfg, gatedClient, ""), fosite.ErrInvalidGrant)
+	// Unbound refresh of a plain client proceeds as before.
+	assert.NoError(t, dpop.VerifyBoundRefresh(ctx, store, cfg, plainClient, ""))
+	// Config-listed gated client: bound refresh needs no Hydra proof
+	// (the gate in front of Hydra verified it).
+	assert.NoError(t, dpop.VerifyBoundRefresh(ctx, store, cfg, gatedClient, jkt))
+	// Metadata-bound client refreshes directly at Hydra: no exemption,
+	// a missing proof is invalid_dpop_proof.
+	assert.ErrorIs(t, dpop.VerifyBoundRefresh(ctx, store, cfg, boundClient, jkt), fosite.ErrInvalidDPoPProof)
 }

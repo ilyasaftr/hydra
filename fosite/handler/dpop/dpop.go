@@ -35,8 +35,13 @@ import (
 //     SHA-256 thumbprint of its public key) at authorization time: on the
 //     authorization request for the code flow, or at device authorization
 //     time for the device flow. Clients listed in the required-clients
-//     configuration must do so; other clients may opt in and are then
-//     bound just the same.
+//     configuration, and clients registered with the RFC 9449 section 5
+//     dpop_bound_access_tokens_required metadata, must do so; other
+//     clients may opt in and are then bound just the same. A must-bind
+//     client must never receive an unbound access token on any grant:
+//     direct token-endpoint grants (client_credentials, password,
+//     jwt-bearer) bind from a proof presented with the request, and an
+//     unbound refresh token of a must-bind client cannot be redeemed.
 //   - Redeeming a bound code (a device-code poll, or the authorization
 //     code token exchange) must carry a fresh DPoP proof signed by the
 //     bound key. In addition to the RFC 9449 proof checks, the proof must
@@ -68,7 +73,8 @@ import (
 //     replay_protection, nonce_lifetime), mirroring upstream Ory's
 //     shape.
 //     dpop_required_clients, dpop_jkt, and c_s256 are Klawu extensions
-//     with no upstream equivalent.
+//     with no upstream equivalent; dpop_bound_access_tokens_required is
+//     the standard RFC 9449 client metadata member.
 //   - Bound tokens are labeled token_type "DPoP" in the token response
 //     (RFC 9449 section 5) and in introspection (section 6.2), with
 //     cnf.jkt as a top-level claim in JWT access tokens (section 6.1)
@@ -200,22 +206,22 @@ func RequiredClients(ctx context.Context, config any) []string {
 }
 
 // IsRequiredClient reports whether clientID is named in the
-// required-clients configuration. Those clients are first-party and
-// their refresh tokens are redeemed through a sender-constrained gate
-// in front of Hydra (the edge blocks direct refresh for them), so the
-// refresh handler does not re-verify a proof for them; see
-// VerifyBoundRefresh.
+// required-clients configuration: a config-listed, gated first-party
+// client. Those clients' refresh tokens are redeemed through a
+// sender-constrained gate in front of Hydra (the edge blocks direct
+// refresh for them), so the refresh handler does not re-verify a proof
+// for them; see VerifyBoundRefresh. This is deliberately narrower than
+// ClientMustBind: a client that only carries the
+// dpop_bound_access_tokens_required registration metadata refreshes
+// directly at Hydra and gets no such exemption.
 func IsRequiredClient(ctx context.Context, config any, clientID string) bool {
 	return slices.Contains(RequiredClients(ctx, config), clientID)
 }
 
-// MetadataBoundKey is the client metadata member that marks a client
-// DPoP-bound at registration.
-const MetadataBoundKey = "klawu_dpop_bound"
-
-// ClientMustBind reports whether client must bind its codes to a DPoP
-// key: either it is named in the required-clients configuration, or it
-// was registered with metadata klawu_dpop_bound=true. Registration
+// ClientMustBind reports whether client must only ever receive
+// DPoP-bound access tokens: either it is named in the required-clients
+// configuration, or it was registered with the RFC 9449 section 5
+// dpop_bound_access_tokens_required client metadata. Registration
 // alone is sufficient; no configuration edit per client is needed.
 func ClientMustBind(ctx context.Context, config any, client fosite.Client) bool {
 	if client == nil {
@@ -224,16 +230,8 @@ func ClientMustBind(ctx context.Context, config any, client fosite.Client) bool 
 	if IsRequiredClient(ctx, config, client.GetID()) {
 		return true
 	}
-	mc, ok := client.(fosite.ClientWithMetadata)
-	if !ok {
-		return false
-	}
-	var metadata map[string]json.RawMessage
-	if err := json.Unmarshal(mc.GetMetadata(), &metadata); err != nil {
-		return false
-	}
-	var bound bool
-	return json.Unmarshal(metadata[MetadataBoundKey], &bound) == nil && bound
+	bc, ok := client.(fosite.ClientWithDPoPBoundAccessTokens)
+	return ok && bc.IsDPoPBoundAccessTokensRequired()
 }
 
 // ValidateBindingParameter checks the dpop_jkt form parameter of an
@@ -327,14 +325,27 @@ func VerifyBoundCode(ctx context.Context, storage, config any, jkt, code string)
 // redemption. Error mapping matches VerifyBoundCode, and a failed
 // proof does not consume or rotate the refresh token.
 //
-// Clients named in the required-clients configuration are exempt:
-// they are first-party, the edge blocks their direct refresh at
+// Config-listed clients (IsRequiredClient) are exempt from the proof
+// check: they are first-party, the edge blocks their direct refresh at
 // Hydra, and their refresh is sender-constrained at the gate in front
 // of Hydra, which forwards without a proof Hydra could verify (the
-// proof there is made for the gate URL). Every other bound client
-// refreshes directly at Hydra and must prove here.
+// proof there is made for the gate URL). Every other bound client,
+// including one bound only by its dpop_bound_access_tokens_required
+// registration metadata, refreshes directly at Hydra and must prove
+// here.
+//
+// An unbound refresh token (empty jkt) of a must-bind client is
+// rejected outright, config-listed or not: redeeming it would mint
+// the unbound access tokens the client must never receive. The token
+// is not consumed; the client must re-authorize with binding.
 func VerifyBoundRefresh(ctx context.Context, storage, config any, client fosite.Client, jkt string) error {
-	if jkt == "" || IsRequiredClient(ctx, config, client.GetID()) {
+	if jkt == "" {
+		if ClientMustBind(ctx, config, client) {
+			return errorsx.WithStack(fosite.ErrInvalidGrant.WithHint("This client requires DPoP-bound access tokens, but the refresh token is not DPoP-bound. Re-authorize with a DPoP key binding."))
+		}
+		return nil
+	}
+	if IsRequiredClient(ctx, config, client.GetID()) {
 		return nil
 	}
 	err := VerifyProof(ctx, storage, config, HeadersFromContext(ctx), Expectation{
@@ -345,6 +356,48 @@ func VerifyBoundRefresh(ctx context.Context, storage, config any, client fosite.
 	if err != nil {
 		return MapProofError(err)
 	}
+	return nil
+}
+
+// BindDirectGrant enforces DPoP binding on a direct token-endpoint
+// grant that has no code to bind at authorization time
+// (client_credentials, password, jwt-bearer). A must-bind client
+// (ClientMustBind) must present a valid DPoP proof for the token
+// endpoint; the issued access token (and refresh token, where the
+// grant creates one) is bound to the proof key. A client that is not
+// must-bind but presents a proof opts in and is bound just the same,
+// so a proof is never silently ignored in favor of a bearer token.
+//
+// On success the binding is recorded on the requester exactly as code
+// redemption records it: the server-stamped dpop_jkt form value
+// (overwriting any client-supplied one) and the session cnf.jkt extra
+// claim, so token_type, introspection, and refresh retention work
+// unchanged. Callers must persist the requester with the dpop_jkt form
+// value retained (Sanitize allowlist) and label the response with
+// fosite.AccessTokenType. A missing or invalid proof for a must-bind
+// client is invalid_dpop_proof (use_dpop_nonce in nonce mode) and no
+// token may be issued.
+func BindDirectGrant(ctx context.Context, storage, config any, request fosite.AccessRequester) error {
+	headers := HeadersFromContext(ctx)
+	if len(headers) == 0 {
+		if ClientMustBind(ctx, config, request.GetClient()) {
+			if !Policy(ctx, config).Enabled {
+				return errorsx.WithStack(fosite.ErrInvalidRequest.WithHint("DPoP is disabled by configuration (oauth2.dpop.enabled)."))
+			}
+			return errorsx.WithStack(fosite.ErrInvalidDPoPProof.WithHint("This client requires DPoP-bound access tokens; present a DPoP proof for the token endpoint."))
+		}
+		request.GetRequestForm().Del(fosite.DPoPJKTFormParameter)
+		return nil
+	}
+	thumbprint, err := verifyProof(ctx, storage, config, headers, Expectation{
+		HTU:          IssuerEndpoint(ctx, config, TokenPath),
+		RequireNonce: Policy(ctx, config).ReplayProtection == "nonce",
+	}, time.Now().UTC())
+	if err != nil {
+		return MapProofError(err)
+	}
+	request.GetRequestForm().Set(fosite.DPoPJKTFormParameter, thumbprint)
+	fosite.SetDPoPConfirmation(request.GetSession(), thumbprint)
 	return nil
 }
 
@@ -395,24 +448,32 @@ type Expectation struct {
 // invalid_grant, ErrReplay and malformed proofs invalid_dpop_proof, and
 // any other error (replay-store failure) must fail closed.
 func VerifyProof(ctx context.Context, storage, config any, headers []string, exp Expectation, now time.Time) error {
+	_, err := verifyProof(ctx, storage, config, headers, exp, now)
+	return err
+}
+
+// verifyProof is VerifyProof returning the proof key thumbprint, for
+// direct grants that bind to whichever key proved possession. An empty
+// exp.BoundJKT accepts any key; a set one must match (ErrWrongKey).
+func verifyProof(ctx context.Context, storage, config any, headers []string, exp Expectation, now time.Time) (string, error) {
 	cfg := Policy(ctx, config)
 	if err := validatePolicy(cfg); err != nil {
-		return err
+		return "", err
 	}
 	if len(headers) != 1 {
-		return fmt.Errorf("expected exactly one DPoP header, got %d", len(headers))
+		return "", fmt.Errorf("expected exactly one DPoP header, got %d", len(headers))
 	}
 	proof := headers[0]
 	if len(proof) == 0 || len(proof) > maxProofSize {
-		return errors.New("dpop proof has an invalid size")
+		return "", errors.New("dpop proof has an invalid size")
 	}
 	if exp.HTU == "" {
-		return errors.New("no issuer URL configured to verify dpop htu against")
+		return "", errors.New("no issuer URL configured to verify dpop htu against")
 	}
 
 	pub, thumbprint, err := proofKey(proof, cfg)
 	if err != nil {
-		return err
+		return "", err
 	}
 
 	// Verify the signature with go-jose, restricted to the configured
@@ -424,22 +485,22 @@ func VerifyProof(ctx context.Context, storage, config any, headers []string, exp
 	}
 	jws, err := jose.ParseSignedCompact(proof, allowed)
 	if err != nil {
-		return fmt.Errorf("parse dpop proof: %w", err)
+		return "", fmt.Errorf("parse dpop proof: %w", err)
 	}
 	payload, err := jws.Verify(pub)
 	if err != nil {
-		return fmt.Errorf("verify dpop proof signature: %w", err)
+		return "", fmt.Errorf("verify dpop proof signature: %w", err)
 	}
 
 	claims, err := parseProofClaims(payload)
 	if err != nil {
-		return err
+		return "", err
 	}
 	if err := claims.validate(exp, now, cfg); err != nil {
-		return err
+		return "", err
 	}
-	if subtle.ConstantTimeCompare([]byte(thumbprint), []byte(exp.BoundJKT)) != 1 {
-		return ErrWrongKey
+	if exp.BoundJKT != "" && subtle.ConstantTimeCompare([]byte(thumbprint), []byte(exp.BoundJKT)) != 1 {
+		return "", ErrWrongKey
 	}
 
 	// The nonce challenge comes after the bound key is proven, so a
@@ -449,26 +510,26 @@ func VerifyProof(ctx context.Context, storage, config any, headers []string, exp
 	if exp.RequireNonce {
 		secrets, err := fosite.DPoPNonceSecrets(ctx, config)
 		if err != nil {
-			return fmt.Errorf("%w: dpop nonce secrets: %w", ErrStorage, err)
+			return "", fmt.Errorf("%w: dpop nonce secrets: %w", ErrStorage, err)
 		}
 		if !claims.hasNonce || !fosite.VerifyDPoPNonce(secrets, claims.nonce, exp.HTU, now, cfg.NonceLifetime, cfg.ProofMaxSkew) {
-			return ErrUseNonce
+			return "", ErrUseNonce
 		}
 	}
 
 	blacklist, ok := blacklistFromStorage(storage)
 	if !ok {
-		return fmt.Errorf("%w: storage does not provide a jti blacklist", ErrStorage)
+		return "", fmt.Errorf("%w: storage does not provide a jti blacklist", ErrStorage)
 	}
 	// Namespaced by thumbprint so one key cannot burn another key's jtis.
 	key := "dpop:" + thumbprint + ":" + claims.jti
 	if err := blacklist.SetClientAssertionJWT(ctx, key, claims.iat.Add(proofBlacklist)); err != nil {
 		if errors.Is(err, fosite.ErrJTIKnown) {
-			return ErrReplay
+			return "", ErrReplay
 		}
-		return fmt.Errorf("%w: consume dpop proof jti: %w", ErrStorage, err)
+		return "", fmt.Errorf("%w: consume dpop proof jti: %w", ErrStorage, err)
 	}
-	return nil
+	return thumbprint, nil
 }
 
 // proofKey validates the JOSE header and returns the embedded public key and

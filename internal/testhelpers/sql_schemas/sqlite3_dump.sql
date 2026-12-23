@@ -1,4 +1,4 @@
--- migrations hash: f55bf4bdbfc38589dcf376e7d1400b7099b549b64a80d139dc28e38544ab5997e0429580dfcbfd9aafc4cbe7fe615112822ac57706a89e88e503328ccad6f967
+-- migrations hash: e094d23a917361afa901b95e7fb884580e802db0880dd8ad6f3b092ac92378caf2fe5301881405c12dead17dcafcb3d7c592106654a465b2bb3494153d1eee98
 
 CREATE TABLE "hydra_client"
 (
@@ -52,7 +52,7 @@ CREATE TABLE "hydra_client"
   refresh_token_grant_access_token_lifespan       BIGINT NULL DEFAULT NULL,
   refresh_token_grant_refresh_token_lifespan      BIGINT NULL DEFAULT NULL,
   skip_consent                                    BOOLEAN      NOT NULL DEFAULT false,
-  nid                                             CHAR(36)     NOT NULL, skip_logout_consent BOOLEAN NULL, device_authorization_grant_id_token_lifespan BIGINT NULL DEFAULT NULL, device_authorization_grant_access_token_lifespan BIGINT NULL DEFAULT NULL, device_authorization_grant_refresh_token_lifespan BIGINT NULL DEFAULT NULL, rotated_secrets JSONB NULL, id_token_signed_response_alg VARCHAR(32) NOT NULL DEFAULT '',
+  nid                                             CHAR(36)     NOT NULL, skip_logout_consent BOOLEAN NULL, device_authorization_grant_id_token_lifespan BIGINT NULL DEFAULT NULL, device_authorization_grant_access_token_lifespan BIGINT NULL DEFAULT NULL, device_authorization_grant_refresh_token_lifespan BIGINT NULL DEFAULT NULL, rotated_secrets JSONB NULL, id_token_signed_response_alg VARCHAR(32) NOT NULL DEFAULT '', dpop_bound_access_tokens_required BOOLEAN NOT NULL DEFAULT false,
   PRIMARY KEY (id, nid)
 );
 CREATE TABLE "hydra_jwk" (

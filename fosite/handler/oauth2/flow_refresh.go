@@ -95,7 +95,7 @@ func (c *RefreshTokenGrantHandler) HandleTokenEndpointRequest(ctx context.Contex
 	// Retain any DPoP binding from the original grant (see the device flow
 	// profile in handler/rfc8628): the stored form value is authoritative,
 	// never a client-supplied one.
-	if jkt := originalRequest.GetRequestForm().Get(fosite.DPoPJKTFormParameter); jkt != "" {
+	if jkt := fosite.DPoPBoundJKT(originalRequest); jkt != "" {
 		request.GetRequestForm().Set(fosite.DPoPJKTFormParameter, jkt)
 		fosite.SetDPoPConfirmation(request.GetSession(), jkt)
 	} else {

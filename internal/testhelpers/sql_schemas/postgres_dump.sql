@@ -252,7 +252,7 @@ END) STORED
 ALTER TABLE public.hydra_oauth2_flow OWNER TO postgres;
 
 CREATE TABLE public.hydra_oauth2_jti_blacklist (
-    signature character varying(64) NOT NULL,
+    signature character varying(128) NOT NULL,
     expires_at timestamp without time zone DEFAULT now() NOT NULL,
     nid uuid NOT NULL
 );

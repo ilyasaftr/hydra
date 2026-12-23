@@ -297,7 +297,7 @@ CREATE TABLE public.hydra_oauth2_pkce (
 	INDEX hydra_oauth2_pkce_challenge_id_idx (challenge_id ASC)
 );
 CREATE TABLE public.hydra_oauth2_jti_blacklist (
-	signature VARCHAR(64) NOT NULL,
+	signature VARCHAR(128) NOT NULL,
 	expires_at TIMESTAMP NOT NULL DEFAULT now():::TIMESTAMP,
 	nid UUID NOT NULL,
 	CONSTRAINT hydra_oauth2_jti_blacklist_pkey PRIMARY KEY (signature ASC, nid ASC),

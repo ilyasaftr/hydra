@@ -285,7 +285,7 @@ DROP TABLE IF EXISTS `hydra_oauth2_jti_blacklist`;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
 /*!50503 SET character_set_client = utf8mb4 */;
 CREATE TABLE `hydra_oauth2_jti_blacklist` (
-  `signature` varchar(64) NOT NULL,
+  `signature` varchar(128) NOT NULL,
   `expires_at` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP,
   `nid` char(36) NOT NULL,
   PRIMARY KEY (`signature`,`nid`),

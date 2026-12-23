@@ -257,7 +257,7 @@ func TestAuthCodeWithDefaultStrategy(t *testing.T) {
 				assert.True(t, time.Now().After(time.Unix(i.Get("iat").Int(), 0)), "%s", i)
 				assert.True(t, time.Now().After(time.Unix(i.Get("nbf").Int(), 0)), "%s", i)
 				assert.True(t, time.Now().Before(time.Unix(i.Get("exp").Int(), 0)), "%s", i)
-				require.WithinDuration(t, expectedExp, time.Unix(i.Get("exp").Int(), 0), time.Second)
+				require.WithinDuration(t, expectedExp, time.Unix(i.Get("exp").Int(), 0), 5*time.Second) // ML-DSA-87 signing + cockroach latency
 				assert.EqualValues(t, `bar`, i.Get("ext.foo").String(), "%s", i)
 				assert.EqualValues(t, scopes, i.Get("scp").Raw, "%s", i)
 				return i

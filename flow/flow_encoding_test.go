@@ -620,7 +620,9 @@ func TestCanUseLegacyChallenges(t *testing.T) {
 }
 
 func TestUpdateLegacyChallenges(t *testing.T) {
-	t.Skip("this test is used to update the fixtures only, they should not be updated unless we have a breaking change (so probably never)")
+	if os.Getenv("UPDATE_LEGACY_FIXTURES") == "" {
+		t.Skip("this test is used to update the fixtures only, they should not be updated unless we have a breaking change (so probably never)")
+	}
 
 	reg := testhelpers.NewRegistryMemory(t,
 		driver.WithConfigOptions(configx.WithValue(config.KeyGetSystemSecret, []string{"well-known-fixture-secret"})),

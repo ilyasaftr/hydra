@@ -41,7 +41,6 @@ func newTestConfig(t *testing.T, opts ...configx.OptionModifier) *config.Default
 	defaults := []configx.OptionModifier{
 		configx.SkipValidation(),
 		configx.WithValues(map[string]any{
-			config.KeyBCryptCost:                     4,
 			config.KeySubjectIdentifierAlgorithmSalt: "00000000",
 			config.KeyGetSystemSecret:                []string{"000000000000000000000000000000000000000000000000"},
 			config.KeyGetCookieSecrets:               []string{"000000000000000000000000000000000000000000000000"},

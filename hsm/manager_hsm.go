@@ -107,7 +107,7 @@ func (m *KeyManager) GenerateAndPersistKeySet(ctx context.Context, set, kid, alg
 		kid = uuid.Must(uuid.NewV4()).String()
 	}
 
-	privateAttrSet, publicAttrSet, err := getKeyPairAttributes(kid, set, use)
+	_, _, err = getKeyPairAttributes(kid, set, use)
 	if err != nil {
 		return nil, err
 	}
@@ -259,13 +259,6 @@ func (m *KeyManager) getKeySetAttributes(ctx context.Context, key crypto11.Signe
 
 	// Only ML-DSA-87 keys are usable; classical HSM keys fail closed.
 	return "", "", "", errors.WithStack(jwk.ErrUnsupportedKeyAlgorithm)
-
-	use := "sig"
-	ckaDecrypt, _ := m.GetAttribute(key, crypto11.CkaDecrypt)
-	if ckaDecrypt != nil && len(ckaDecrypt.Value) != 0 && ckaDecrypt.Value[0] == 0x1 {
-		use = "enc"
-	}
-	return string(kid), alg, use, nil
 }
 
 func getKeyPairAttributes(kid, set, use string) (crypto11.AttributeSet, crypto11.AttributeSet, error) {

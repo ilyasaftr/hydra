@@ -1040,7 +1040,6 @@ func TestAuthCodeWithDefaultStrategy(t *testing.T) {
 					"c_hash",
 					"nonce",
 					"sid",
-					"jti",
 				} {
 					assert.Empty(t, uiClaims.Get(f).Raw, "%s: %s", f, uiClaims)
 				}

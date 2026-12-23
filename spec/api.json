@@ -818,6 +818,10 @@
           "device_authorization_grant_refresh_token_lifespan": {
             "$ref": "#/components/schemas/NullDuration"
           },
+          "dpop_bound_access_tokens_required": {
+            "description": "DPoPBoundAccessTokensRequired requires every access token issued to\nthis client to be DPoP-bound (RFC 9449 section 5 client metadata).\nThe authorization server must not issue an unbound bearer token to\nthis client on any grant. Unlike skip_consent it may be set through\ndynamic client registration: it only restricts the registering\nclient itself.",
+            "type": "boolean"
+          },
           "frontchannel_logout_session_required": {
             "description": "OpenID Connect Front-Channel Logout Session Required\n\nBoolean value specifying whether the RP requires that iss (issuer) and sid (session ID) query parameters be\nincluded to identify the RP session with the OP when the frontchannel_logout_uri is used.\nIf omitted, the default value is false.",
             "type": "boolean"

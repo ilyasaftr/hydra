@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/ory/hydra/v2/fosite"
+	"github.com/ory/hydra/v2/fosite/handler/dpop"
 	"github.com/ory/hydra/v2/fosite/handler/oauth2"
 	"github.com/ory/x/errorsx"
 
@@ -91,6 +92,15 @@ func (c *Handler) HandleTokenEndpointRequest(ctx context.Context, request fosite
 		return err
 	}
 
+	// A must-bind client (dpop_bound_access_tokens_required or the
+	// required-clients configuration) must present a DPoP proof and
+	// receives a bound token; a presented proof binds any client. This
+	// runs before the assertion jti is consumed, so a failed proof
+	// leaves the assertion redeemable with a fresh proof.
+	if err := dpop.BindDirectGrant(ctx, c.Storage, c.Config, request); err != nil {
+		return err
+	}
+
 	scopes, err := c.Storage.RFC7523KeyStorage().GetPublicKeyScopes(ctx, claims.Issuer, claims.Subject, key.KeyID)
 	if err != nil {
 		return errorsx.WithStack(fosite.ErrServerError.WithWrap(err).WithDebug(err.Error()))
@@ -144,6 +154,10 @@ func (c *Handler) PopulateTokenEndpointResponse(ctx context.Context, request fos
 		return err
 	}
 
+	if jkt := request.GetRequestForm().Get(fosite.DPoPJKTFormParameter); jkt != "" {
+		fosite.SetDPoPConfirmation(request.GetSession(), jkt)
+	}
+
 	atLifespan := fosite.GetEffectiveLifespan(request.GetClient(), fosite.GrantTypeJWTBearer, fosite.AccessToken, c.Config.GetAccessTokenLifespan(ctx))
 	_, err := c.IssueAccessToken(ctx, atLifespan, request, response)
 	return err
@@ -153,7 +167,7 @@ func (c *Handler) IssueAccessToken(ctx context.Context, atLifespan time.Duration
 	token, signature, err := c.Strategy.AccessTokenStrategy().GenerateAccessToken(ctx, requester)
 	if err != nil {
 		return "", err
-	} else if err := c.Storage.AccessTokenStorage().CreateAccessTokenSession(ctx, signature, requester.Sanitize([]string{})); err != nil {
+	} else if err := c.Storage.AccessTokenStorage().CreateAccessTokenSession(ctx, signature, requester.Sanitize([]string{fosite.DPoPJKTFormParameter})); err != nil {
 		return "", err
 	}
 
@@ -162,7 +176,7 @@ func (c *Handler) IssueAccessToken(ctx context.Context, atLifespan time.Duration
 	}
 
 	responder.SetAccessToken(token)
-	responder.SetTokenType("bearer")
+	responder.SetTokenType(fosite.AccessTokenType(requester))
 	responder.SetExpiresIn(atLifespan)
 	responder.SetScopes(requester.GetGrantedScopes())
 

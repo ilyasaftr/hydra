@@ -78,7 +78,8 @@ CREATE TABLE public.hydra_client (
     device_authorization_grant_access_token_lifespan bigint,
     device_authorization_grant_refresh_token_lifespan bigint,
     rotated_secrets jsonb,
-    id_token_signed_response_alg character varying(32) DEFAULT ''::character varying NOT NULL
+    id_token_signed_response_alg character varying(32) DEFAULT ''::character varying NOT NULL,
+    dpop_bound_access_tokens_required boolean DEFAULT false NOT NULL
 );
 
 ALTER TABLE public.hydra_client OWNER TO postgres;

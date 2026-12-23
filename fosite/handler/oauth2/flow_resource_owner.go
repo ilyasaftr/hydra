@@ -12,6 +12,7 @@ import (
 	"github.com/pkg/errors"
 
 	"github.com/ory/hydra/v2/fosite"
+	"github.com/ory/hydra/v2/fosite/handler/dpop"
 )
 
 var _ fosite.TokenEndpointHandler = (*ResourceOwnerPasswordCredentialsGrantHandler)(nil)
@@ -81,6 +82,13 @@ func (c *ResourceOwnerPasswordCredentialsGrantHandler) HandleTokenEndpointReques
 	// Credentials must not be passed around, potentially leaking to the database!
 	delete(request.GetRequestForm(), "password")
 
+	// A must-bind client (dpop_bound_access_tokens_required or the
+	// required-clients configuration) must present a DPoP proof and
+	// receives bound tokens; a presented proof binds any client.
+	if err := dpop.BindDirectGrant(ctx, c.Storage, c.Config, request); err != nil {
+		return err
+	}
+
 	atLifespan := fosite.GetEffectiveLifespan(request.GetClient(), fosite.GrantTypePassword, fosite.AccessToken, c.Config.GetAccessTokenLifespan(ctx))
 	request.GetSession().SetExpiresAt(fosite.AccessToken, time.Now().UTC().Add(atLifespan).Round(time.Second))
 
@@ -98,6 +106,10 @@ func (c *ResourceOwnerPasswordCredentialsGrantHandler) PopulateTokenEndpointResp
 		return errorsx.WithStack(fosite.ErrUnknownRequest)
 	}
 
+	if jkt := requester.GetRequestForm().Get(fosite.DPoPJKTFormParameter); jkt != "" {
+		fosite.SetDPoPConfirmation(requester.GetSession(), jkt)
+	}
+
 	atLifespan := fosite.GetEffectiveLifespan(requester.GetClient(), fosite.GrantTypePassword, fosite.AccessToken, c.Config.GetAccessTokenLifespan(ctx))
 	accessTokenSignature, err := c.IssueAccessToken(ctx, atLifespan, requester, responder)
 	if err != nil {
@@ -110,7 +122,7 @@ func (c *ResourceOwnerPasswordCredentialsGrantHandler) PopulateTokenEndpointResp
 		refresh, refreshSignature, err = c.Strategy.RefreshTokenStrategy().GenerateRefreshToken(ctx, requester)
 		if err != nil {
 			return errorsx.WithStack(fosite.ErrServerError.WithWrap(err).WithDebug(err.Error()))
-		} else if err := c.Storage.RefreshTokenStorage().CreateRefreshTokenSession(ctx, refreshSignature, accessTokenSignature, requester.Sanitize([]string{})); err != nil {
+		} else if err := c.Storage.RefreshTokenStorage().CreateRefreshTokenSession(ctx, refreshSignature, accessTokenSignature, requester.Sanitize([]string{fosite.DPoPJKTFormParameter})); err != nil {
 			return errorsx.WithStack(fosite.ErrServerError.WithWrap(err).WithDebug(err.Error()))
 		}
 	}
@@ -126,7 +138,7 @@ func (c *ResourceOwnerPasswordCredentialsGrantHandler) IssueAccessToken(ctx cont
 	token, signature, err := c.Strategy.AccessTokenStrategy().GenerateAccessToken(ctx, requester)
 	if err != nil {
 		return "", err
-	} else if err := c.Storage.AccessTokenStorage().CreateAccessTokenSession(ctx, signature, requester.Sanitize([]string{})); err != nil {
+	} else if err := c.Storage.AccessTokenStorage().CreateAccessTokenSession(ctx, signature, requester.Sanitize([]string{fosite.DPoPJKTFormParameter})); err != nil {
 		return "", err
 	}
 
@@ -135,7 +147,7 @@ func (c *ResourceOwnerPasswordCredentialsGrantHandler) IssueAccessToken(ctx cont
 	}
 
 	responder.SetAccessToken(token)
-	responder.SetTokenType("bearer")
+	responder.SetTokenType(fosite.AccessTokenType(requester))
 	responder.SetExpiresIn(atLifespan)
 	responder.SetScopes(requester.GetGrantedScopes())
 

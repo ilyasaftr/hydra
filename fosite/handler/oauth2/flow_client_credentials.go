@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/ory/hydra/v2/fosite"
+	"github.com/ory/hydra/v2/fosite/handler/dpop"
 	"github.com/ory/x/errorsx"
 )
 
@@ -49,6 +50,13 @@ func (c *ClientCredentialsGrantHandler) HandleTokenEndpointRequest(ctx context.C
 	}
 	// if the client is not public, he has already been authenticated by the access request handler.
 
+	// A must-bind client (dpop_bound_access_tokens_required or the
+	// required-clients configuration) must present a DPoP proof and
+	// receives a bound token; a presented proof binds any client.
+	if err := dpop.BindDirectGrant(ctx, c.Storage, c.Config, request); err != nil {
+		return err
+	}
+
 	atLifespan := fosite.GetEffectiveLifespan(client, fosite.GrantTypeClientCredentials, fosite.AccessToken, c.Config.GetAccessTokenLifespan(ctx))
 	request.GetSession().SetExpiresAt(fosite.AccessToken, time.Now().UTC().Add(atLifespan))
 	return nil
@@ -64,6 +72,10 @@ func (c *ClientCredentialsGrantHandler) PopulateTokenEndpointResponse(ctx contex
 		return errorsx.WithStack(fosite.ErrUnauthorizedClient.WithHint("The OAuth 2.0 Client is not allowed to use authorization grant 'client_credentials'."))
 	}
 
+	if jkt := request.GetRequestForm().Get(fosite.DPoPJKTFormParameter); jkt != "" {
+		fosite.SetDPoPConfirmation(request.GetSession(), jkt)
+	}
+
 	atLifespan := fosite.GetEffectiveLifespan(request.GetClient(), fosite.GrantTypeClientCredentials, fosite.AccessToken, c.Config.GetAccessTokenLifespan(ctx))
 	_, err := c.IssueAccessToken(ctx, atLifespan, request, response)
 	return err
@@ -73,7 +85,7 @@ func (c *ClientCredentialsGrantHandler) IssueAccessToken(ctx context.Context, at
 	token, signature, err := c.Strategy.AccessTokenStrategy().GenerateAccessToken(ctx, requester)
 	if err != nil {
 		return "", err
-	} else if err := c.Storage.AccessTokenStorage().CreateAccessTokenSession(ctx, signature, requester.Sanitize([]string{})); err != nil {
+	} else if err := c.Storage.AccessTokenStorage().CreateAccessTokenSession(ctx, signature, requester.Sanitize([]string{fosite.DPoPJKTFormParameter})); err != nil {
 		return "", err
 	}
 
@@ -82,7 +94,7 @@ func (c *ClientCredentialsGrantHandler) IssueAccessToken(ctx context.Context, at
 	}
 
 	responder.SetAccessToken(token)
-	responder.SetTokenType("bearer")
+	responder.SetTokenType(fosite.AccessTokenType(requester))
 	responder.SetExpiresIn(atLifespan)
 	responder.SetScopes(requester.GetGrantedScopes())
 

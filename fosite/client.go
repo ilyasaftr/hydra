@@ -36,17 +36,19 @@ type Client interface {
 	GetAudience() Arguments
 }
 
-// ClientWithMetadata is implemented by clients that carry registration
-// metadata (the OAuth 2.0 client metadata document). The DPoP profile
-// reads klawu_dpop_bound from it: a client registered as DPoP-bound must
-// bind its codes even when it is not named in the required-clients
-// configuration, so marking a client at registration is sufficient and
-// no per-client configuration edit is needed.
-type ClientWithMetadata interface {
+// ClientWithDPoPBoundAccessTokens is implemented by clients that carry
+// the RFC 9449 section 5 dpop_bound_access_tokens_required client
+// metadata. When it reports true, the authorization server must only
+// issue DPoP-bound access tokens to the client, on every grant, even
+// when the client is not named in the required-clients configuration,
+// so marking a client at registration is sufficient and no per-client
+// configuration edit is needed.
+type ClientWithDPoPBoundAccessTokens interface {
 	Client
 
-	// GetMetadata returns the raw client metadata JSON document.
-	GetMetadata() []byte
+	// IsDPoPBoundAccessTokensRequired reports whether every access
+	// token issued to this client must be DPoP-bound.
+	IsDPoPBoundAccessTokensRequired() bool
 }
 
 // ClientWithSecretRotation extends Client interface by a method providing a slice of rotated secrets.
@@ -110,6 +112,9 @@ type DefaultClient struct {
 	Scopes         []string `json:"scopes"`
 	Audience       []string `json:"audience"`
 	Public         bool     `json:"public"`
+	// DPoPBoundAccessTokensRequired is the RFC 9449 section 5 client
+	// metadata member of the same name.
+	DPoPBoundAccessTokensRequired bool `json:"dpop_bound_access_tokens_required"`
 }
 
 type DefaultOpenIDConnectClient struct {
@@ -134,6 +139,10 @@ func (c *DefaultClient) GetID() string {
 
 func (c *DefaultClient) IsPublic() bool {
 	return c.Public
+}
+
+func (c *DefaultClient) IsDPoPBoundAccessTokensRequired() bool {
+	return c.DPoPBoundAccessTokensRequired
 }
 
 func (c *DefaultClient) GetAudience() Arguments {

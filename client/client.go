@@ -320,6 +320,14 @@ type Client struct {
 	// be set from the admin API.
 	SkipConsent bool `json:"skip_consent" db:"skip_consent" faker:"-"`
 
+	// DPoPBoundAccessTokensRequired requires every access token issued to
+	// this client to be DPoP-bound (RFC 9449 section 5 client metadata).
+	// The authorization server must not issue an unbound bearer token to
+	// this client on any grant. Unlike skip_consent it may be set through
+	// dynamic client registration: it only restricts the registering
+	// client itself.
+	DPoPBoundAccessTokensRequired bool `json:"dpop_bound_access_tokens_required" db:"dpop_bound_access_tokens_required" faker:"-"`
+
 	// SkipLogoutConsent skips the logout consent screen for this client. This field can only
 	// be set from the admin API.
 	SkipLogoutConsent sqlxx.NullBool `json:"skip_logout_consent" db:"skip_logout_consent" faker:"-"`
@@ -442,6 +450,12 @@ func (c *Client) BeforeSave(_ *pop.Connection) error {
 // GetMetadata returns the raw client metadata JSON document.
 func (c *Client) GetMetadata() []byte {
 	return []byte(c.Metadata)
+}
+
+// IsDPoPBoundAccessTokensRequired reports whether every access token
+// issued to this client must be DPoP-bound (RFC 9449 section 5).
+func (c *Client) IsDPoPBoundAccessTokensRequired() bool {
+	return c.DPoPBoundAccessTokensRequired
 }
 
 func (c *Client) GetID() string {

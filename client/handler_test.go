@@ -411,6 +411,15 @@ func TestHandler(t *testing.T) {
 					path:       client.ClientsHandlerPath,
 					statusCode: http.StatusCreated,
 				},
+				{
+					d: "setting dpop_bound_access_tokens_required succeeds for dynamic registration",
+					payload: &client.Client{
+						RedirectURIs:                  []string{"http://localhost:3000/cb"},
+						DPoPBoundAccessTokensRequired: true,
+					},
+					path:       client.DynClientsHandlerPath,
+					statusCode: http.StatusCreated,
+				},
 			} {
 				t.Run(fmt.Sprintf("case=%d/description=%s", k, tc.d), func(t *testing.T) {
 					var ts *httptest.Server

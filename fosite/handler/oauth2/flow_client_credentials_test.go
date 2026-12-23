@@ -7,6 +7,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"net/url"
 	"testing"
 	"time"
 
@@ -82,7 +83,8 @@ func TestClientCredentials_HandleTokenEndpointRequest(t *testing.T) {
 				areq.EXPECT().GetClient().Return(&fosite.DefaultClient{
 					GrantTypes: fosite.Arguments{"client_credentials"},
 					Scopes:     []string{"foo", "bar", "baz"},
-				})
+				}).AnyTimes()
+				areq.EXPECT().GetRequestForm().Return(url.Values{}).AnyTimes()
 			},
 		},
 	} {
@@ -160,4 +162,24 @@ func TestClientCredentials_PopulateTokenEndpointResponse(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestClientCredentials_MustBindWithoutProofRejected(t *testing.T) {
+	h := oauth2.ClientCredentialsGrantHandler{
+		Config: &fosite.Config{
+			ScopeStrategy:            fosite.HierarchicScopeStrategy,
+			AudienceMatchingStrategy: fosite.DefaultAudienceMatchingStrategy,
+			AccessTokenLifespan:      time.Hour,
+			AccessTokenIssuer:        "https://issuer.example",
+		},
+	}
+	req := fosite.NewAccessRequest(new(fosite.DefaultSession))
+	req.GrantTypes = fosite.Arguments{"client_credentials"}
+	req.Client = &fosite.DefaultClient{
+		ID:                            "bound",
+		GrantTypes:                    fosite.Arguments{"client_credentials"},
+		DPoPBoundAccessTokensRequired: true,
+	}
+	err := h.HandleTokenEndpointRequest(context.Background(), req)
+	require.ErrorIs(t, err, fosite.ErrInvalidDPoPProof)
 }

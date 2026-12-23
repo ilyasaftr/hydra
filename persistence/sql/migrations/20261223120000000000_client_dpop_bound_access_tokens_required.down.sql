@@ -1,0 +1,1 @@
+ALTER TABLE hydra_client DROP COLUMN dpop_bound_access_tokens_required;

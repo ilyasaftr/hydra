@@ -59,6 +59,8 @@ type OAuth2Client struct {
 	DeviceAuthorizationGrantIdTokenLifespan *string `json:"device_authorization_grant_id_token_lifespan,omitempty" validate:"regexp=^([0-9]+([.][0-9]+)?(ns|us|µs|ms|s|m|h))+$"`
 	// Specify a time duration in milliseconds, seconds, minutes, hours.
 	DeviceAuthorizationGrantRefreshTokenLifespan *string `json:"device_authorization_grant_refresh_token_lifespan,omitempty" validate:"regexp=^([0-9]+([.][0-9]+)?(ns|us|µs|ms|s|m|h))+$"`
+	// DPoPBoundAccessTokensRequired requires every access token issued to this client to be DPoP-bound (RFC 9449 section 5 client metadata). The authorization server must not issue an unbound bearer token to this client on any grant. Unlike skip_consent it may be set through dynamic client registration: it only restricts the registering client itself.
+	DpopBoundAccessTokensRequired *bool `json:"dpop_bound_access_tokens_required,omitempty"`
 	// OpenID Connect Front-Channel Logout Session Required  Boolean value specifying whether the RP requires that iss (issuer) and sid (session ID) query parameters be included to identify the RP session with the OP when the frontchannel_logout_uri is used. If omitted, the default value is false.
 	FrontchannelLogoutSessionRequired *bool `json:"frontchannel_logout_session_required,omitempty"`
 	// OpenID Connect Front-Channel Logout URI  RP URL that will cause the RP to log itself out when rendered in an iframe by the OP. An iss (issuer) query parameter and a sid (session ID) query parameter MAY be included by the OP to enable the RP to validate the request and to determine which of the potentially multiple sessions is to be logged out; if either is included, both MUST be.
@@ -750,6 +752,38 @@ func (o *OAuth2Client) HasDeviceAuthorizationGrantRefreshTokenLifespan() bool {
 // SetDeviceAuthorizationGrantRefreshTokenLifespan gets a reference to the given string and assigns it to the DeviceAuthorizationGrantRefreshTokenLifespan field.
 func (o *OAuth2Client) SetDeviceAuthorizationGrantRefreshTokenLifespan(v string) {
 	o.DeviceAuthorizationGrantRefreshTokenLifespan = &v
+}
+
+// GetDpopBoundAccessTokensRequired returns the DpopBoundAccessTokensRequired field value if set, zero value otherwise.
+func (o *OAuth2Client) GetDpopBoundAccessTokensRequired() bool {
+	if o == nil || IsNil(o.DpopBoundAccessTokensRequired) {
+		var ret bool
+		return ret
+	}
+	return *o.DpopBoundAccessTokensRequired
+}
+
+// GetDpopBoundAccessTokensRequiredOk returns a tuple with the DpopBoundAccessTokensRequired field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *OAuth2Client) GetDpopBoundAccessTokensRequiredOk() (*bool, bool) {
+	if o == nil || IsNil(o.DpopBoundAccessTokensRequired) {
+		return nil, false
+	}
+	return o.DpopBoundAccessTokensRequired, true
+}
+
+// HasDpopBoundAccessTokensRequired returns a boolean if a field has been set.
+func (o *OAuth2Client) HasDpopBoundAccessTokensRequired() bool {
+	if o != nil && !IsNil(o.DpopBoundAccessTokensRequired) {
+		return true
+	}
+
+	return false
+}
+
+// SetDpopBoundAccessTokensRequired gets a reference to the given bool and assigns it to the DpopBoundAccessTokensRequired field.
+func (o *OAuth2Client) SetDpopBoundAccessTokensRequired(v bool) {
+	o.DpopBoundAccessTokensRequired = &v
 }
 
 // GetFrontchannelLogoutSessionRequired returns the FrontchannelLogoutSessionRequired field value if set, zero value otherwise.
@@ -1843,6 +1877,9 @@ func (o OAuth2Client) ToMap() (map[string]interface{}, error) {
 	}
 	if !IsNil(o.DeviceAuthorizationGrantRefreshTokenLifespan) {
 		toSerialize["device_authorization_grant_refresh_token_lifespan"] = o.DeviceAuthorizationGrantRefreshTokenLifespan
+	}
+	if !IsNil(o.DpopBoundAccessTokensRequired) {
+		toSerialize["dpop_bound_access_tokens_required"] = o.DpopBoundAccessTokensRequired
 	}
 	if !IsNil(o.FrontchannelLogoutSessionRequired) {
 		toSerialize["frontchannel_logout_session_required"] = o.FrontchannelLogoutSessionRequired

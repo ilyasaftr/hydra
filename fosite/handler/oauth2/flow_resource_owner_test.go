@@ -283,3 +283,43 @@ func TestResourceOwnerFlow_PopulateTokenEndpointResponse(t *testing.T) {
 		})
 	}
 }
+
+func TestResourceOwnerFlow_MustBindWithoutProofRejected(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	t.Cleanup(ctrl.Finish)
+	provider := internal.NewMockResourceOwnerPasswordCredentialsGrantStorageProvider(ctrl)
+	storage := internal.NewMockResourceOwnerPasswordCredentialsGrantStorage(ctrl)
+	provider.EXPECT().ResourceOwnerPasswordCredentialsGrantStorage().Return(storage)
+	storage.EXPECT().Authenticate(gomock.Any(), "peter", "pan").Return("peter", nil)
+
+	h := oauth2.ResourceOwnerPasswordCredentialsGrantHandler{
+		Storage: struct {
+			*internal.MockResourceOwnerPasswordCredentialsGrantStorageProvider
+			*internal.MockAccessTokenStorageProvider
+			*internal.MockRefreshTokenStorageProvider
+		}{
+			MockResourceOwnerPasswordCredentialsGrantStorageProvider: provider,
+			MockAccessTokenStorageProvider:                           internal.NewMockAccessTokenStorageProvider(ctrl),
+			MockRefreshTokenStorageProvider:                          internal.NewMockRefreshTokenStorageProvider(ctrl),
+		},
+		Config: &fosite.Config{
+			AccessTokenLifespan:      time.Hour,
+			RefreshTokenLifespan:     time.Hour,
+			ScopeStrategy:            fosite.HierarchicScopeStrategy,
+			AudienceMatchingStrategy: fosite.DefaultAudienceMatchingStrategy,
+			AccessTokenIssuer:        "https://issuer.example",
+		},
+	}
+	areq := fosite.NewAccessRequest(new(fosite.DefaultSession))
+	areq.GrantTypes = fosite.Arguments{"password"}
+	areq.Client = &fosite.DefaultClient{
+		ID:                            "bound",
+		GrantTypes:                    fosite.Arguments{"password"},
+		DPoPBoundAccessTokensRequired: true,
+	}
+	areq.Form.Set("username", "peter")
+	areq.Form.Set("password", "pan")
+
+	err := h.HandleTokenEndpointRequest(context.Background(), areq)
+	require.ErrorIs(t, err, fosite.ErrInvalidDPoPProof)
+}

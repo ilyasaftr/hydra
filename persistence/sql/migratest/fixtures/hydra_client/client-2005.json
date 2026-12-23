@@ -13,6 +13,7 @@
     "contact-2005_1"
   ],
   "CreatedAt": "2022-02-15T22:20:22Z",
+  "DPoPBoundAccessTokensRequired": false,
   "FrontChannelLogoutSessionRequired": true,
   "FrontChannelLogoutURI": "http://front_logout/2005",
   "GrantTypes": [

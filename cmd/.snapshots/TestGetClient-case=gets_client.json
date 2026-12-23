@@ -2,6 +2,7 @@
   "client_name": "",
   "client_secret_expires_at": 0,
   "client_uri": "",
+  "dpop_bound_access_tokens_required": false,
   "jwks": {},
   "logo_uri": "",
   "metadata": {},

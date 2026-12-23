@@ -72,6 +72,7 @@ CREATE TABLE public.hydra_client (
 	device_authorization_grant_refresh_token_lifespan INT8 NULL,
 	rotated_secrets JSONB NULL,
 	id_token_signed_response_alg VARCHAR(32) NOT NULL DEFAULT '':::STRING,
+	dpop_bound_access_tokens_required BOOL NOT NULL DEFAULT false,
 	CONSTRAINT hydra_client_pkey PRIMARY KEY (id ASC, nid ASC),
 	UNIQUE INDEX hydra_client_id_key (id ASC, nid ASC),
 	UNIQUE INDEX hydra_client_pk_key (pk ASC)

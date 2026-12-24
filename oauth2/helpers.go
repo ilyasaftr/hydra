@@ -11,8 +11,8 @@ import (
 
 	"github.com/gofrs/uuid"
 
-	"github.com/ory/hydra/v2/x"
 	"github.com/ilyasaftr/pop/v6"
+	"github.com/ory/hydra/v2/x"
 )
 
 func signatureFromJTI(jti string) string {

@@ -7,8 +7,8 @@ import (
 	"fmt"
 	"testing"
 
-	"github.com/ory/pop/v6"
-	"github.com/ory/pop/v6/logging"
+	"github.com/ilyasaftr/pop/v6"
+	"github.com/ilyasaftr/pop/v6/logging"
 )
 
 func formatter(lvl logging.Level, s string, args ...interface{}) string {

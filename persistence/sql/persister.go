@@ -9,6 +9,8 @@ import (
 
 	"github.com/gofrs/uuid"
 
+	"github.com/ilyasaftr/pop/v6"
+
 	"github.com/ory/hydra/v2/aead"
 	"github.com/ory/hydra/v2/driver/config"
 	"github.com/ory/hydra/v2/fosite"
@@ -17,7 +19,6 @@ import (
 	"github.com/ory/hydra/v2/oauth2"
 	"github.com/ory/hydra/v2/persistence"
 	"github.com/ory/hydra/v2/x"
-	"github.com/ory/pop/v6"
 	"github.com/ory/x/contextx"
 	"github.com/ory/x/logrusx"
 	"github.com/ory/x/networkx"

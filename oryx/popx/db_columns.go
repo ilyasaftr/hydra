@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/ory/pop/v6"
+	"github.com/ilyasaftr/pop/v6"
 )
 
 func DBColumns[T any](quoter Quoter) string {

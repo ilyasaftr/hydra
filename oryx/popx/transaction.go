@@ -22,7 +22,8 @@ import (
 
 	"github.com/ory/x/prometheusx"
 
-	"github.com/ory/pop/v6"
+	"github.com/ilyasaftr/pop/v6"
+
 	"github.com/ory/x/sqlcon"
 )
 
@@ -240,7 +241,7 @@ func caller() string {
 // backoffice's WithFollowerReads.
 func skipCallerFrame(fn string) bool {
 	return strings.HasPrefix(fn, "github.com/ory/x/popx.") ||
-		strings.HasPrefix(fn, "github.com/ory/pop/") ||
+		strings.HasPrefix(fn, "github.com/ilyasaftr/pop/") ||
 		strings.HasPrefix(fn, "github.com/cockroachdb/cockroach-go/v2/crdb.ExecuteInTx") ||
 		// Deferred recording runs with runtime frames (e.g. runtime.gopanic)
 		// on the stack when the transaction callback panicked.

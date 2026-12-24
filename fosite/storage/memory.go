@@ -47,15 +47,18 @@ type DeviceAuthPair struct {
 }
 
 type MemoryStore struct {
-	Clients         map[string]fosite.Client
-	AuthorizeCodes  map[string]StoreAuthorizeCode
-	IDSessions      map[string]fosite.Requester
-	AccessTokens    map[string]fosite.Requester
-	RefreshTokens   map[string]StoreRefreshToken
-	DeviceAuths     map[string]fosite.DeviceRequester
-	PKCES           map[string]fosite.Requester
-	Users           map[string]MemoryUserRelation
-	BlacklistedJTIs map[string]time.Time
+	Clients        map[string]fosite.Client
+	AuthorizeCodes map[string]StoreAuthorizeCode
+	IDSessions     map[string]fosite.Requester
+	AccessTokens   map[string]fosite.Requester
+	RefreshTokens  map[string]StoreRefreshToken
+	DeviceAuths    map[string]fosite.DeviceRequester
+	// InvalidatedDeviceCodes tracks consumed device codes so reuse can
+	// be detected and the issued tokens revoked.
+	InvalidatedDeviceCodes map[string]bool
+	PKCES                  map[string]fosite.Requester
+	Users                  map[string]MemoryUserRelation
+	BlacklistedJTIs        map[string]time.Time
 	// In-memory request ID to token signatures
 	AccessTokenRequestIDs  map[string]string
 	RefreshTokenRequestIDs map[string]string
@@ -89,6 +92,7 @@ func NewMemoryStore() *MemoryStore {
 		AccessTokens:           make(map[string]fosite.Requester),
 		RefreshTokens:          make(map[string]StoreRefreshToken),
 		DeviceAuths:            make(map[string]fosite.DeviceRequester),
+		InvalidatedDeviceCodes: make(map[string]bool),
 		PKCES:                  make(map[string]fosite.Requester),
 		Users:                  make(map[string]MemoryUserRelation),
 		AccessTokenRequestIDs:  make(map[string]string),
@@ -597,7 +601,9 @@ func (s *MemoryStore) CreateDeviceAuthSession(_ context.Context, deviceCodeSigna
 	return nil
 }
 
-// GetDeviceCodeSession gets the device code session
+// GetDeviceCodeSession gets the device code session. A consumed code is
+// returned together with ErrInvalidatedDeviceCode so the caller can revoke
+// the tokens issued from it.
 func (s *MemoryStore) GetDeviceCodeSession(_ context.Context, signature string, _ fosite.Session) (fosite.DeviceRequester, error) {
 	s.deviceAuthsMutex.RLock()
 	defer s.deviceAuthsMutex.RUnlock()
@@ -606,15 +612,30 @@ func (s *MemoryStore) GetDeviceCodeSession(_ context.Context, signature string, 
 	if !ok {
 		return nil, fosite.ErrNotFound
 	}
+	if s.InvalidatedDeviceCodes[signature] {
+		return rel, fosite.ErrInvalidatedDeviceCode
+	}
 	return rel, nil
 }
 
-// InvalidateDeviceCodeSession invalidates the device code session
+// InvalidateDeviceCodeSession consumes the device code exactly once. A
+// second invalidation fails with ErrInvalidatedDeviceCode instead of
+// silently succeeding, so concurrent redemption cannot issue two token
+// sets. The session row is retained for reuse detection.
 func (s *MemoryStore) InvalidateDeviceCodeSession(_ context.Context, code string) error {
 	s.deviceAuthsMutex.Lock()
 	defer s.deviceAuthsMutex.Unlock()
 
-	delete(s.DeviceAuths, code)
+	if _, ok := s.DeviceAuths[code]; !ok {
+		return fosite.ErrNotFound
+	}
+	if s.InvalidatedDeviceCodes[code] {
+		return fosite.ErrInvalidatedDeviceCode
+	}
+	if s.InvalidatedDeviceCodes == nil {
+		s.InvalidatedDeviceCodes = make(map[string]bool)
+	}
+	s.InvalidatedDeviceCodes[code] = true
 	return nil
 }
 

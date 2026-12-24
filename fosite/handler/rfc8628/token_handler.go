@@ -115,6 +115,8 @@ func (c *DeviceCodeTokenEndpointHandler) PopulateTokenEndpointResponse(ctx conte
 	}
 
 	err = c.Storage.Transaction(ctx, func(ctx context.Context) error {
+		// Single-use gate: if a concurrent redemption already consumed
+		// the code, this fails and no second token set is issued.
 		if err := c.Storage.DeviceAuthStorage().InvalidateDeviceCodeSession(ctx, signature); err != nil {
 			return err
 		}
@@ -128,7 +130,11 @@ func (c *DeviceCodeTokenEndpointHandler) PopulateTokenEndpointResponse(ctx conte
 		}
 		return nil
 	})
-	if err != nil {
+	if errors.Is(err, fosite.ErrInvalidatedDeviceCode) {
+		// Lost a concurrent redemption race, or the code was already
+		// consumed: the code is single-use, this is not a server error.
+		return errorsx.WithStack(fosite.ErrInvalidGrant.WithHint("The device code has already been used."))
+	} else if err != nil {
 		return errors.WithStack(fosite.ErrServerError.WithWrap(err).WithDebug(err.Error()))
 	}
 
@@ -179,7 +185,14 @@ func (c *DeviceCodeTokenEndpointHandler) HandleTokenEndpointRequest(ctx context.
 	}
 
 	if invalidated {
-		return c.revokeTokens(ctx, requester.GetID())
+		// Reuse of a consumed device code revokes the tokens issued from
+		// it, but only the client the code was issued to can trigger the
+		// revocation; any other client gets the same generic error as an
+		// unknown code.
+		if ar.GetClient().GetID() != requester.GetClient().GetID() {
+			return errorsx.WithStack(fosite.ErrInvalidGrant)
+		}
+		return c.revokeTokens(ctx, ar.GetID())
 	}
 
 	// Only a verified poll learns the authorization state.

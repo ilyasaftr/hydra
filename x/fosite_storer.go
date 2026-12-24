@@ -43,6 +43,10 @@ type FositeStorer interface {
 
 	FlushInactiveRefreshTokens(ctx context.Context, notAfter time.Time, limit int, batchSize int) error
 
+	// flush consumed or expired device code sessions; consumed rows are
+	// retained until expiry so device code reuse can be detected.
+	FlushInactiveDeviceCodes(ctx context.Context, notAfter time.Time, limit int, batchSize int) error
+
 	// DeleteOpenIDConnectSession deletes an OpenID Connect session.
 	// This is duplicated from Ory Fosite to help against deprecation linting errors.
 	// DeleteOpenIDConnectSession(ctx context.Context, authorizeCode string) error

@@ -260,6 +260,42 @@ func TestDoesClientWhiteListRedirect(t *testing.T) {
 			isError:  false,
 		},
 		{
+			// Character-exact except port: scheme case must not be normalized.
+			client:  &fosite.DefaultClient{RedirectURIs: []string{"http://127.0.0.1/cb"}},
+			url:     "HTTP://127.0.0.1:1024/cb",
+			isError: true,
+		},
+		{
+			// Character-exact except port: host case must not be normalized.
+			client:  &fosite.DefaultClient{RedirectURIs: []string{"http://localhost/cb"}},
+			url:     "http://LOCALHOST:1024/cb",
+			isError: true,
+		},
+		{
+			// An empty fragment marker is not the registered URI.
+			client:  &fosite.DefaultClient{RedirectURIs: []string{"http://127.0.0.1/cb"}},
+			url:     "http://127.0.0.1:1024/cb#",
+			isError: true,
+		},
+		{
+			// An empty port is not a port.
+			client:  &fosite.DefaultClient{RedirectURIs: []string{"http://127.0.0.1/cb"}},
+			url:     "http://127.0.0.1:/cb",
+			isError: true,
+		},
+		{
+			// Percent-encoded unreserved characters must not be decoded.
+			client:  &fosite.DefaultClient{RedirectURIs: []string{"http://127.0.0.1/cb"}},
+			url:     "http://127.0.0.1:1024/%63b",
+			isError: true,
+		},
+		{
+			// Query encoding must match character-for-character.
+			client:  &fosite.DefaultClient{RedirectURIs: []string{"http://127.0.0.1/cb?q=a+b"}},
+			url:     "http://127.0.0.1:1024/cb?q=a%20b",
+			isError: true,
+		},
+		{
 			// Dangerous schemes are rejected even if registered verbatim.
 			client:  &fosite.DefaultClient{RedirectURIs: []string{"javascript:alert(1)"}},
 			url:     "javascript:alert(1)",

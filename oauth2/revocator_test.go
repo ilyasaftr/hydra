@@ -16,6 +16,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/ilyasaftr/pop/v6"
+
 	hydra "github.com/ory/hydra-client-go/v2"
 	"github.com/ory/hydra/v2/fosite"
 	"github.com/ory/hydra/v2/internal"

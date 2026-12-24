@@ -23,6 +23,7 @@ import (
 	"github.com/ory/x/prometheusx"
 
 	"github.com/ilyasaftr/pop/v6"
+
 	"github.com/ory/x/sqlcon"
 )
 

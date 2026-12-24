@@ -19,6 +19,7 @@ import (
 	"go.uber.org/automaxprocs/maxprocs"
 
 	"github.com/ilyasaftr/pop/v6"
+
 	"github.com/ory/herodot"
 	"github.com/ory/hydra/v2/aead"
 	"github.com/ory/hydra/v2/client"

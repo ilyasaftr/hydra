@@ -10,6 +10,7 @@ import (
 	"go.opentelemetry.io/otel/trace"
 
 	"github.com/ilyasaftr/pop/v6"
+
 	"github.com/ory/hydra/v2/client"
 	"github.com/ory/hydra/v2/fosite"
 	"github.com/ory/hydra/v2/x/events"

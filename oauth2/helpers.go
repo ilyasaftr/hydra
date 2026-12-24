@@ -12,6 +12,7 @@ import (
 	"github.com/gofrs/uuid"
 
 	"github.com/ilyasaftr/pop/v6"
+
 	"github.com/ory/hydra/v2/x"
 )
 

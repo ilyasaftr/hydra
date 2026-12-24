@@ -14,6 +14,7 @@ import (
 	"github.com/pkg/errors"
 
 	"github.com/ilyasaftr/pop/v6"
+
 	"github.com/ory/x/logrusx"
 )
 

@@ -8,6 +8,7 @@ import (
 	"fmt"
 
 	"github.com/ilyasaftr/pop/v6"
+
 	"github.com/ory/hydra/v2/flow"
 )
 

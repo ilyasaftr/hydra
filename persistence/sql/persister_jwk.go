@@ -14,6 +14,7 @@ import (
 	"go.opentelemetry.io/otel/trace"
 
 	"github.com/ilyasaftr/pop/v6"
+
 	"github.com/ory/hydra/v2/aead"
 	"github.com/ory/hydra/v2/jwk"
 	"github.com/ory/x/otelx"

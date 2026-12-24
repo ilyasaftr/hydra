@@ -2475,7 +2475,7 @@ components:
         token_use: token_use
         scope: scope
         cnf:
-          jkt: jkt
+          "jkt#S512": "jkt#S512"
         exp: 0
         iat: 6
         username: username
@@ -4742,11 +4742,11 @@ components:
       type: object
     tokenConfirmation:
       example:
-        jkt: jkt
+        "jkt#S512": "jkt#S512"
       properties:
-        jkt:
-          description: JKT is the base64url SHA-256 thumbprint of the bound DPoP public
-            key.
+        "jkt#S512":
+          description: JKT is the base64url SHA-512 thumbprint (jkt#S512) of the bound
+            DPoP public key.
           type: string
       title: Confirmation is the cnf claim of an introspected token.
       type: object

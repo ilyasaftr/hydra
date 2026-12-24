@@ -118,7 +118,7 @@ func (c *AuthorizeExplicitGrantHandler) HandleTokenEndpointRequest(ctx context.C
 	// Persist the DPoP binding with the issued tokens: overwrite any
 	// client-supplied dpop_jkt with the stored binding (or drop it for
 	// an unbound code, so a token request cannot invent a binding), and
-	// record cnf.jkt in the session extra claims.
+	// record cnf jkt#S512 in the session extra claims.
 	if jkt := authorizeRequest.GetRequestForm().Get(fosite.DPoPJKTFormParameter); jkt != "" {
 		request.GetRequestForm().Set(fosite.DPoPJKTFormParameter, jkt)
 		fosite.SetDPoPConfirmation(request.GetSession(), jkt)

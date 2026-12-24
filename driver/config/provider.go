@@ -103,6 +103,7 @@ const (
 	KeyDPoPRequiredClients                       = "oauth2.dpop_required_clients"
 	KeyDPoPEnabled                               = "oauth2.dpop.enabled"
 	KeyDPoPAllowedAlgorithms                     = "oauth2.dpop.allowed_algorithms"
+	KeyDPoPES256AllowedClients                   = "oauth2.dpop.es256_allowed_clients"
 	KeyDPoPProofMaxAge                           = "oauth2.dpop.proof_max_age"
 	KeyDPoPProofMaxSkew                          = "oauth2.dpop.proof_max_skew"
 	KeyDPoPReplayProtection                      = "oauth2.dpop.replay_protection"

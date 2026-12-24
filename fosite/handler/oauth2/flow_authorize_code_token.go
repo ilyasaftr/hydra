@@ -141,7 +141,7 @@ func (c *AuthorizeExplicitGrantHandler) HandleTokenEndpointRequest(ctx context.C
 // authorization code. Unbound codes redeem as before. The raw request is
 // read from the context, where the token endpoint handler puts it.
 func (c *AuthorizeExplicitGrantHandler) verifyBinding(ctx context.Context, authorizeRequest fosite.Requester, code string) error {
-	return dpop.VerifyBoundCode(ctx, c.Storage, c.Config,
+	return dpop.VerifyBoundCode(ctx, c.Storage, c.Config, authorizeRequest.GetClient().GetID(),
 		authorizeRequest.GetRequestForm().Get(fosite.DPoPJKTFormParameter), code)
 }
 

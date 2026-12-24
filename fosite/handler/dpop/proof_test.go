@@ -69,6 +69,30 @@ func signProof(t *testing.T, key *mldsa.PrivateKey, claims map[string]any) strin
 	return proof
 }
 
+func signES256Proof(t *testing.T, key *ecdsa.PrivateKey, claims map[string]any) string {
+	t.Helper()
+	payload, err := json.Marshal(claims)
+	require.NoError(t, err)
+	pub := jose.JSONWebKey{Key: &key.PublicKey, Algorithm: string(jose.ES256), Use: "sig"}
+	signer, err := jose.NewSigner(
+		jose.SigningKey{Algorithm: jose.ES256, Key: key},
+		(&jose.SignerOptions{}).WithType("dpop+jwt").WithHeader("jwk", pub),
+	)
+	require.NoError(t, err)
+	obj, err := signer.Sign(payload)
+	require.NoError(t, err)
+	proof, err := obj.CompactSerialize()
+	require.NoError(t, err)
+	return proof
+}
+
+func es256Thumbprint(t *testing.T, pub *ecdsa.PublicKey) string {
+	t.Helper()
+	thumb, err := (&jose.JSONWebKey{Key: pub, Algorithm: dpop.ES256Algorithm}).Thumbprint(crypto.SHA512)
+	require.NoError(t, err)
+	return base64.RawURLEncoding.EncodeToString(thumb)
+}
+
 func proofClaims(now time.Time, code string) map[string]any {
 	sum := sha512.Sum512([]byte(code))
 	return map[string]any{
@@ -158,30 +182,19 @@ func TestVerifyProofRejects(t *testing.T) {
 		proof := signProof(t, key, claims)
 		require.NoError(t, dpop.VerifyProof(ctx, freshStore(), &fosite.Config{}, []string{proof}, exp, now))
 	})
-	t.Run("ES256 in allowlist fails closed", func(t *testing.T) {
+	t.Run("ES256 in allowlist without clients fails closed", func(t *testing.T) {
 		proof := signProof(t, key, proofClaims(now, "code-1"))
-		cfg := &fosite.Config{DPoP: fosite.DPoPConfig{AllowedAlgorithms: []string{"ES256"}}}
+		cfg := &fosite.Config{DPoP: fosite.DPoPConfig{AllowedAlgorithms: []string{"ML-DSA-87", "ES256"}}}
 		assert.Error(t, dpop.VerifyProof(ctx, freshStore(), cfg, []string{proof}, exp, now))
 	})
 	t.Run("oversized", func(t *testing.T) {
 		proof := signProof(t, key, proofClaims(now, "code-1")) + strings.Repeat("A", 8<<10)
 		assert.Error(t, dpop.VerifyProof(ctx, freshStore(), &fosite.Config{}, []string{proof}, exp, now))
 	})
-	t.Run("ES256 proof rejected", func(t *testing.T) {
+	t.Run("ES256 proof rejected by default", func(t *testing.T) {
 		ecKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 		require.NoError(t, err)
-		payload, err := json.Marshal(proofClaims(now, "code-1"))
-		require.NoError(t, err)
-		pub := jose.JSONWebKey{Key: &ecKey.PublicKey, Algorithm: string(jose.ES256), Use: "sig"}
-		signer, err := jose.NewSigner(
-			jose.SigningKey{Algorithm: jose.ES256, Key: ecKey},
-			(&jose.SignerOptions{}).WithType("dpop+jwt").WithHeader("jwk", pub),
-		)
-		require.NoError(t, err)
-		obj, err := signer.Sign(payload)
-		require.NoError(t, err)
-		proof, err := obj.CompactSerialize()
-		require.NoError(t, err)
+		proof := signES256Proof(t, ecKey, proofClaims(now, "code-1"))
 		assert.Error(t, dpop.VerifyProof(ctx, freshStore(), &fosite.Config{}, []string{proof}, exp, now))
 	})
 	t.Run("storage failure fails closed", func(t *testing.T) {
@@ -449,4 +462,34 @@ func TestVerifyProofRejectsMLDSA44(t *testing.T) {
 	exp := dpop.Expectation{HTU: "https://issuer.example/oauth2/token", Code: "code-1", RequireCodeHash: true}
 	err = dpop.VerifyProof(ctx, &memoryBlacklist{seen: map[string]bool{}}, &fosite.Config{}, []string{proof}, exp, now)
 	require.Error(t, err)
+}
+
+func TestVerifyProofES256ClientScoping(t *testing.T) {
+	ctx := context.Background()
+	now := time.Now().UTC()
+	ecKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	require.NoError(t, err)
+	cfg := &fosite.Config{DPoP: fosite.DPoPConfig{
+		AllowedAlgorithms:   []string{"ML-DSA-87", "ES256"},
+		ES256AllowedClients: []string{"klawu-ios", "klawu-android"},
+	}}
+	exp := dpop.Expectation{
+		ClientID:        "klawu-android",
+		HTU:             "https://issuer.example/oauth2/token",
+		BoundJKT:        es256Thumbprint(t, &ecKey.PublicKey),
+		Code:            "code-1",
+		RequireCodeHash: true,
+	}
+	proof := signES256Proof(t, ecKey, proofClaims(now, "code-1"))
+	store := &memoryBlacklist{seen: map[string]bool{}}
+	require.NoError(t, dpop.VerifyProof(ctx, store, cfg, []string{proof}, exp, now))
+
+	// The same key and proof shape for klawu-cli is rejected: ES256 is
+	// scoped to the mobile clients only.
+	cliExp := exp
+	cliExp.ClientID = "klawu-cli"
+	claims := proofClaims(now, "code-1")
+	claims["jti"] = "jti-2"
+	cliProof := signES256Proof(t, ecKey, claims)
+	assert.Error(t, dpop.VerifyProof(ctx, &memoryBlacklist{seen: map[string]bool{}}, cfg, []string{cliProof}, cliExp, now))
 }

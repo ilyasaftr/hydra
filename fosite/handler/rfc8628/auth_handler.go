@@ -131,6 +131,7 @@ func (d *DeviceAuthHandler) validateDPoPBinding(ctx context.Context, dar fosite.
 		return errorsx.WithStack(fosite.ErrInvalidRequest.WithHint("A DPoP proof at device authorization requires the dpop_jkt parameter naming the proof key."))
 	}
 	err = dpop.VerifyProof(ctx, d.Storage, d.Config, headers, dpop.Expectation{
+		ClientID: dar.GetClient().GetID(),
 		HTU:      dpop.IssuerEndpoint(ctx, d.Config, dpop.DeviceAuthPath),
 		BoundJKT: jkt,
 	}, time.Now().UTC())

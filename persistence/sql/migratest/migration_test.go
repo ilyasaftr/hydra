@@ -29,7 +29,7 @@ import (
 	"github.com/ory/hydra/v2/jwk"
 	"github.com/ory/hydra/v2/oauth2"
 	"github.com/ory/hydra/v2/persistence/sql"
-	"github.com/ory/pop/v6"
+	"github.com/ilyasaftr/pop/v6"
 	"github.com/ory/x/dbal"
 	"github.com/ory/x/logrusx"
 	"github.com/ory/x/networkx"

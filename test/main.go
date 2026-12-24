@@ -8,7 +8,7 @@ import (
 	"fmt"
 
 	"github.com/ory/hydra/v2/flow"
-	"github.com/ory/pop/v6"
+	"github.com/ilyasaftr/pop/v6"
 )
 
 func main() {

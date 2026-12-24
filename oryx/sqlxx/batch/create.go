@@ -19,7 +19,7 @@ import (
 	"github.com/gofrs/uuid"
 	"github.com/pkg/errors"
 
-	"github.com/ory/pop/v6"
+	"github.com/ilyasaftr/pop/v6"
 
 	"github.com/ory/x/otelx"
 	"github.com/ory/x/sqlcon"

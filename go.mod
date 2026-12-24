@@ -24,6 +24,7 @@ require (
 	github.com/gorilla/securecookie v1.1.2
 	github.com/gorilla/sessions v1.4.0
 	github.com/hashicorp/go-retryablehttp v0.7.8
+	github.com/ilyasaftr/pop/v6 v6.4.2-0.20261224085946-b2e8b972ce7f
 	github.com/jackc/pgx/v5 v5.10.0
 	github.com/magiconair/properties v1.8.9
 	github.com/mattn/goveralls v0.0.12
@@ -38,7 +39,6 @@ require (
 	github.com/ory/hydra-client-go/v2 v2.2.1
 	github.com/ory/jsonschema/v3 v3.0.9-0.20261013151623-53d66682fe54
 	github.com/ory/kratos-client-go v1.3.8
-	github.com/ory/pop/v6 v6.4.2-0.20260714091811-7f2223c43ab6
 	github.com/ory/x v0.0.0-00010101000000-000000000000
 	github.com/parnurzeal/gorequest v0.3.0
 	github.com/pborman/uuid v1.2.1

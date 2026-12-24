@@ -18,7 +18,7 @@ import (
 	"github.com/pkg/errors"
 	"github.com/stretchr/testify/require"
 
-	"github.com/ory/pop/v6"
+	"github.com/ilyasaftr/pop/v6"
 
 	"github.com/ory/x/dbal"
 	"github.com/ory/x/logrusx"

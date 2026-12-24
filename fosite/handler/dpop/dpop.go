@@ -6,6 +6,8 @@ package dpop
 import (
 	"context"
 	"crypto"
+	"crypto/ecdsa"
+	"crypto/elliptic"
 	"crypto/mldsa"
 	"crypto/sha512"
 	"crypto/subtle"
@@ -50,8 +52,13 @@ import (
 //     contain c_s512, the base64url SHA-512 hash of the code as presented
 //     (the OpenID Connect Key Binding code hash), so a proof cannot be
 //     replayed against another code.
-//   - Only ML-DSA-87 proofs with an embedded public AKP JWK are accepted
-//     (CNSA-2.0-aligned profile; the proof cap is 16 KiB to fit them).
+//   - ML-DSA-87 proofs with an embedded public AKP JWK are accepted
+//     for every client (CNSA-2.0-aligned profile; the proof cap is
+//     16 KiB to fit them). ES256 proofs with an embedded EC P-256 JWK
+//     are a named CNSA exception accepted only for clients listed in
+//     oauth2.dpop.es256_allowed_clients (first-party mobile clients
+//     whose OS has hardware ES256 but no hardware ML-DSA-87); every
+//     other client, klawu-cli included, stays ML-DSA-87 only.
 //     The optional
 //     exp/nbf claims and JWK use member that common DPoP libraries
 //     emit are tolerated and validated; everything else outside the
@@ -95,8 +102,13 @@ const (
 	// maxProofSize bounds proof parsing work per request.
 	maxProofSize = 16 << 10
 
-	// Algorithm is the only DPoP signature algorithm this build verifies.
+	// Algorithm is the DPoP signature algorithm accepted for every
+	// client.
 	Algorithm = fosite.SigningAlgorithm
+
+	// ES256Algorithm is the classical fallback accepted only for
+	// clients in DPoPConfig.ES256AllowedClients.
+	ES256Algorithm = "ES256"
 
 	// proofMaxLifetime bounds exp-iat when an exp claim is present, so a
 	// proof cannot declare a validity window far beyond the iat window.
@@ -147,7 +159,9 @@ func Policy(ctx context.Context, config any) fosite.DPoPConfig {
 }
 
 // validatePolicy fails closed on configuration this build cannot honor:
-// an algorithm other than ML-DSA-87, a replay mode other than jti or
+// an algorithm other than ML-DSA-87 or ES256, ES256 without a
+// non-empty es256_allowed_clients list (or the list without ES256 in
+// allowed_algorithms), a replay mode other than jti or
 // nonce, or nonsensical proof and nonce windows. Silently ignoring
 // such values would advertise or accept something different from what
 // was configured.
@@ -159,9 +173,12 @@ func validatePolicy(cfg fosite.DPoPConfig) error {
 		return errors.New("dpop allowed_algorithms must not be empty")
 	}
 	for _, alg := range cfg.AllowedAlgorithms {
-		if alg != Algorithm {
-			return fmt.Errorf("dpop algorithm %q is not supported, only %s", alg, Algorithm)
+		if alg != Algorithm && alg != ES256Algorithm {
+			return fmt.Errorf("dpop algorithm %q is not supported, only %s and %s", alg, Algorithm, ES256Algorithm)
 		}
+	}
+	if slices.Contains(cfg.AllowedAlgorithms, ES256Algorithm) != (len(cfg.ES256AllowedClients) > 0) {
+		return errors.New("dpop ES256 requires both allowed_algorithms to list ES256 and a non-empty es256_allowed_clients")
 	}
 	if cfg.ReplayProtection != "jti" && cfg.ReplayProtection != "nonce" {
 		return fmt.Errorf("dpop replay_protection %q is not supported, only jti or nonce", cfg.ReplayProtection)
@@ -309,11 +326,12 @@ func HeadersFromContext(ctx context.Context) []string {
 // tokens for a reused code, and before anything that consumes the code
 // (PKCE session deletion, code invalidation), so a failed proof leaves
 // the grant intact for the right key.
-func VerifyBoundCode(ctx context.Context, storage, config any, jkt, code string) error {
+func VerifyBoundCode(ctx context.Context, storage, config any, clientID, jkt, code string) error {
 	if jkt == "" {
 		return nil
 	}
 	err := VerifyProof(ctx, storage, config, HeadersFromContext(ctx), Expectation{
+		ClientID:        clientID,
 		HTU:             IssuerEndpoint(ctx, config, TokenPath),
 		BoundJKT:        jkt,
 		Code:            code,
@@ -360,6 +378,7 @@ func VerifyBoundRefresh(ctx context.Context, storage, config any, client fosite.
 		return nil
 	}
 	err := VerifyProof(ctx, storage, config, HeadersFromContext(ctx), Expectation{
+		ClientID:     client.GetID(),
 		HTU:          IssuerEndpoint(ctx, config, TokenPath),
 		BoundJKT:     jkt,
 		RequireNonce: Policy(ctx, config).ReplayProtection == "nonce",
@@ -401,6 +420,7 @@ func BindDirectGrant(ctx context.Context, storage, config any, request fosite.Ac
 		return nil
 	}
 	thumbprint, err := verifyProof(ctx, storage, config, headers, Expectation{
+		ClientID:     request.GetClient().GetID(),
 		HTU:          IssuerEndpoint(ctx, config, TokenPath),
 		RequireNonce: Policy(ctx, config).ReplayProtection == "nonce",
 	}, time.Now().UTC())
@@ -433,6 +453,9 @@ func ValidJKT(s string) bool {
 
 // Expectation describes what a DPoP proof must prove.
 type Expectation struct {
+	// ClientID is the client redeeming the grant; ES256 proofs are
+	// accepted only when it is in DPoPConfig.ES256AllowedClients.
+	ClientID string
 	// HTU is the exact public endpoint URL the proof must be made for.
 	HTU string
 	// BoundJKT is the thumbprint the proof key must match.
@@ -483,14 +506,16 @@ func verifyProof(ctx context.Context, storage, config any, headers []string, exp
 		return "", errors.New("no issuer URL configured to verify dpop htu against")
 	}
 
-	pub, thumbprint, err := proofKey(proof, cfg)
+	pub, alg, thumbprint, err := proofKey(proof, cfg)
 	if err != nil {
 		return "", err
 	}
+	if alg == ES256Algorithm && !slices.Contains(cfg.ES256AllowedClients, exp.ClientID) {
+		return "", errors.New("dpop ES256 proofs are not accepted for this client")
+	}
 
 	// Verify the signature with go-jose, restricted to the configured
-	// allowlist (ML-DSA-87 only in this build), and read the claims
-	// from the verified payload only.
+	// allowlist, and read the claims from the verified payload only.
 	allowed := make([]jose.SignatureAlgorithm, len(cfg.AllowedAlgorithms))
 	for i, alg := range cfg.AllowedAlgorithms {
 		allowed[i] = jose.SignatureAlgorithm(alg)
@@ -544,66 +569,98 @@ func verifyProof(ctx context.Context, storage, config any, headers []string, exp
 	return thumbprint, nil
 }
 
-// proofKey validates the JOSE header and returns the embedded public key and
-// its SHA-512 (jkt#S512) thumbprint. Only typ, alg and jwk header parameters are
-// allowed, and the JWK must be a public ML-DSA-87 AKP key with no private
-// parameters (RFC 9449 section 4.2, RFC 9964). The optional JWK use member
-// that common DPoP libraries emit is tolerated only as sig; kid, crit
-// and any other extra parameter are still rejected.
-func proofKey(proof string, cfg fosite.DPoPConfig) (*mldsa.PublicKey, string, error) {
+// proofKey validates the JOSE header and returns the embedded public
+// key, its algorithm, and its SHA-512 (jkt#S512) thumbprint. Only
+// typ, alg and jwk header parameters are allowed. ML-DSA-87 proofs
+// carry a public AKP JWK (RFC 9964); ES256 proofs carry a public EC
+// P-256 JWK. Private parameters and any other member are rejected
+// (RFC 9449 section 4.2). The optional JWK use member that common
+// DPoP libraries emit is tolerated only as sig; kid, crit and any
+// other extra parameter are still rejected.
+func proofKey(proof string, cfg fosite.DPoPConfig) (any, string, string, error) {
 	parts := strings.Split(proof, ".")
 	if len(parts) != 3 {
-		return nil, "", errors.New("dpop proof is not a compact JWS")
+		return nil, "", "", errors.New("dpop proof is not a compact JWS")
 	}
 	headerJSON, err := base64.RawURLEncoding.DecodeString(parts[0])
 	if err != nil {
-		return nil, "", fmt.Errorf("decode dpop proof header: %w", err)
+		return nil, "", "", fmt.Errorf("decode dpop proof header: %w", err)
 	}
 	var header map[string]json.RawMessage
 	if err := json.Unmarshal(headerJSON, &header); err != nil {
-		return nil, "", fmt.Errorf("parse dpop proof header: %w", err)
+		return nil, "", "", fmt.Errorf("parse dpop proof header: %w", err)
 	}
 	for name := range header {
 		if !slices.Contains([]string{"typ", "alg", "jwk"}, name) {
-			return nil, "", fmt.Errorf("dpop proof header parameter %q is not allowed", name)
+			return nil, "", "", fmt.Errorf("dpop proof header parameter %q is not allowed", name)
 		}
 	}
 	var typ, alg string
 	if err := json.Unmarshal(header["typ"], &typ); err != nil || typ != "dpop+jwt" {
-		return nil, "", errors.New("dpop proof typ must be dpop+jwt")
+		return nil, "", "", errors.New("dpop proof typ must be dpop+jwt")
 	}
 	if err := json.Unmarshal(header["alg"], &alg); err != nil || !slices.Contains(cfg.AllowedAlgorithms, alg) {
-		return nil, "", fmt.Errorf("dpop proof alg must be %s", Algorithm)
+		return nil, "", "", fmt.Errorf("dpop proof alg %q is not allowed", alg)
 	}
 	var jwk map[string]string
 	if err := json.Unmarshal(header["jwk"], &jwk); err != nil {
-		return nil, "", fmt.Errorf("parse dpop proof jwk: %w", err)
-	}
-	for name := range jwk {
-		if !slices.Contains([]string{"kty", "alg", "pub", "use"}, name) {
-			return nil, "", fmt.Errorf("dpop proof jwk parameter %q is not allowed", name)
-		}
+		return nil, "", "", fmt.Errorf("parse dpop proof jwk: %w", err)
 	}
 	if use, ok := jwk["use"]; ok && use != "sig" {
-		return nil, "", errors.New("dpop proof jwk use must be sig")
+		return nil, "", "", errors.New("dpop proof jwk use must be sig")
 	}
-	if jwk["kty"] != "AKP" || jwk["alg"] != Algorithm {
-		return nil, "", errors.New("dpop proof jwk must be an AKP ML-DSA-87 key")
+	switch alg {
+	case Algorithm:
+		for name := range jwk {
+			if !slices.Contains([]string{"kty", "alg", "pub", "use"}, name) {
+				return nil, "", "", fmt.Errorf("dpop proof jwk parameter %q is not allowed", name)
+			}
+		}
+		if jwk["kty"] != "AKP" || jwk["alg"] != Algorithm {
+			return nil, "", "", errors.New("dpop proof jwk must be an AKP ML-DSA-87 key")
+		}
+		raw, err := base64.RawURLEncoding.DecodeString(jwk["pub"])
+		if err != nil || len(raw) != mldsa.MLDSA87().PublicKeySize() ||
+			base64.RawURLEncoding.EncodeToString(raw) != jwk["pub"] {
+			return nil, "", "", errors.New("dpop proof jwk pub is malformed")
+		}
+		pub, err := mldsa.NewPublicKey(mldsa.MLDSA87(), raw)
+		if err != nil {
+			return nil, "", "", errors.New("dpop proof jwk pub is malformed")
+		}
+		thumbprint, err := (&jose.JSONWebKey{Key: pub, Algorithm: Algorithm}).Thumbprint(crypto.SHA512)
+		if err != nil {
+			return nil, "", "", fmt.Errorf("thumbprint dpop proof key: %w", err)
+		}
+		return pub, alg, base64.RawURLEncoding.EncodeToString(thumbprint), nil
+	case ES256Algorithm:
+		for name := range jwk {
+			if !slices.Contains([]string{"kty", "crv", "x", "y", "use", "alg"}, name) {
+				return nil, "", "", fmt.Errorf("dpop proof jwk parameter %q is not allowed", name)
+			}
+		}
+		if jwk["kty"] != "EC" || jwk["crv"] != "P-256" || (jwk["alg"] != "" && jwk["alg"] != ES256Algorithm) {
+			return nil, "", "", errors.New("dpop proof jwk must be an EC P-256 key")
+		}
+		xRaw, errX := base64.RawURLEncoding.DecodeString(jwk["x"])
+		yRaw, errY := base64.RawURLEncoding.DecodeString(jwk["y"])
+		if errX != nil || errY != nil || len(xRaw) != 32 || len(yRaw) != 32 ||
+			base64.RawURLEncoding.EncodeToString(xRaw) != jwk["x"] ||
+			base64.RawURLEncoding.EncodeToString(yRaw) != jwk["y"] {
+			return nil, "", "", errors.New("dpop proof jwk coordinates are malformed")
+		}
+		pub, err := ecdsa.ParseUncompressedPublicKey(elliptic.P256(), append([]byte{0x04}, append(xRaw, yRaw...)...))
+		if err != nil {
+			return nil, "", "", errors.New("dpop proof jwk point is not on P-256")
+		}
+		thumbprint, err := (&jose.JSONWebKey{Key: pub, Algorithm: ES256Algorithm}).Thumbprint(crypto.SHA512)
+		if err != nil {
+			return nil, "", "", fmt.Errorf("thumbprint dpop proof key: %w", err)
+		}
+		return pub, alg, base64.RawURLEncoding.EncodeToString(thumbprint), nil
+	default:
+		return nil, "", "", fmt.Errorf("dpop proof alg %q is not allowed", alg)
 	}
-	raw, err := base64.RawURLEncoding.DecodeString(jwk["pub"])
-	if err != nil || len(raw) != mldsa.MLDSA87().PublicKeySize() ||
-		base64.RawURLEncoding.EncodeToString(raw) != jwk["pub"] {
-		return nil, "", errors.New("dpop proof jwk pub is malformed")
-	}
-	pub, err := mldsa.NewPublicKey(mldsa.MLDSA87(), raw)
-	if err != nil {
-		return nil, "", errors.New("dpop proof jwk pub is malformed")
-	}
-	thumbprint, err := (&jose.JSONWebKey{Key: pub, Algorithm: Algorithm}).Thumbprint(crypto.SHA512)
-	if err != nil {
-		return nil, "", fmt.Errorf("thumbprint dpop proof key: %w", err)
-	}
-	return pub, base64.RawURLEncoding.EncodeToString(thumbprint), nil
 }
 
 type proofClaims struct {

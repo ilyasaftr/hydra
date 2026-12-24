@@ -147,12 +147,13 @@ func (p *DefaultProvider) GetDPoPConfig(ctx context.Context) fosite.DPoPConfig {
 	provider := p.getProvider(ctx)
 	def := fosite.DefaultDPoPConfig()
 	cfg := fosite.DPoPConfig{
-		Enabled:           provider.BoolF(KeyDPoPEnabled, def.Enabled),
-		AllowedAlgorithms: provider.Strings(KeyDPoPAllowedAlgorithms),
-		ProofMaxAge:       provider.DurationF(KeyDPoPProofMaxAge, def.ProofMaxAge),
-		ProofMaxSkew:      provider.DurationF(KeyDPoPProofMaxSkew, def.ProofMaxSkew),
-		ReplayProtection:  provider.StringF(KeyDPoPReplayProtection, def.ReplayProtection),
-		NonceLifetime:     provider.DurationF(KeyDPoPNonceLifetime, def.NonceLifetime),
+		Enabled:             provider.BoolF(KeyDPoPEnabled, def.Enabled),
+		AllowedAlgorithms:   provider.Strings(KeyDPoPAllowedAlgorithms),
+		ES256AllowedClients: provider.Strings(KeyDPoPES256AllowedClients),
+		ProofMaxAge:         provider.DurationF(KeyDPoPProofMaxAge, def.ProofMaxAge),
+		ProofMaxSkew:        provider.DurationF(KeyDPoPProofMaxSkew, def.ProofMaxSkew),
+		ReplayProtection:    provider.StringF(KeyDPoPReplayProtection, def.ReplayProtection),
+		NonceLifetime:       provider.DurationF(KeyDPoPNonceLifetime, def.NonceLifetime),
 	}
 	if len(cfg.AllowedAlgorithms) == 0 {
 		cfg.AllowedAlgorithms = def.AllowedAlgorithms

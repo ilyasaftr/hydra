@@ -936,13 +936,22 @@
               "items": {
                 "type": "string",
                 "enum": [
-                  "ML-DSA-87"
+                  "ML-DSA-87",
+                  "ES256"
                 ]
               },
               "default": [
                 "ML-DSA-87"
               ],
-              "description": "JWS algorithms accepted for DPoP proofs. Only ML-DSA-87: pure proofs with an embedded AKP JWK (RFC 9964), 16 KiB proof cap. Configuring any other algorithm fails proof verification closed."
+              "description": "JWS algorithms accepted for DPoP proofs. ML-DSA-87 (embedded AKP JWK, RFC 9964) is accepted for every client. ES256 (embedded EC P-256 JWK) is a named CNSA exception accepted only for clients listed in es256_allowed_clients; listing ES256 here without that list, or the list without ES256 here, fails proof verification closed."
+            },
+            "es256_allowed_clients": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "default": [],
+              "description": "The only clients whose DPoP proofs may use ES256 (first-party mobile clients on OS versions with hardware ES256 but no hardware ML-DSA-87). Every other client stays ML-DSA-87 only."
             },
             "proof_max_age": {
               "allOf": [

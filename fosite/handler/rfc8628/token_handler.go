@@ -346,7 +346,7 @@ func checkUserCodeState(req fosite.DeviceRequester) error {
 // authorization_pending. Unbound codes poll as before. The raw request is
 // read from the context, where the token endpoint handler puts it.
 func (c DeviceCodeTokenEndpointHandler) verifyBinding(ctx context.Context, ar fosite.DeviceRequester, code string) error {
-	return dpop.VerifyBoundCode(ctx, c.Storage, c.Config,
+	return dpop.VerifyBoundCode(ctx, c.Storage, c.Config, ar.GetClient().GetID(),
 		ar.GetRequestForm().Get(fosite.DPoPJKTFormParameter), code)
 }
 

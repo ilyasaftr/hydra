@@ -124,8 +124,15 @@ const SigningAlgorithm = "ML-DSA-87"
 type DPoPConfig struct {
 	Enabled           bool
 	AllowedAlgorithms []string
-	ProofMaxAge       time.Duration
-	ProofMaxSkew      time.Duration
+	// ES256AllowedClients lists the only clients whose DPoP proofs may
+	// use ES256 (named CNSA exception: first-party mobile clients on
+	// OS versions without hardware ML-DSA-87, where a hardware ES256
+	// key is non-exportable and a software ML-DSA-87 seed would be
+	// extractable). Every other client, klawu-cli included, is
+	// ML-DSA-87 only even when ES256 is in AllowedAlgorithms.
+	ES256AllowedClients []string
+	ProofMaxAge         time.Duration
+	ProofMaxSkew        time.Duration
 	// ReplayProtection is "jti" or "nonce". Both modes consume each
 	// proof jti once, namespaced by the proof key thumbprint. "nonce"
 	// additionally requires a server-issued nonce (RFC 9449 section 8)

@@ -366,12 +366,15 @@ func (e RFC6749Error) WithLegacyFormat(useLegacyFormat bool) *RFC6749Error {
 }
 
 func (e *RFC6749Error) WithTrace(err error) *RFC6749Error {
-	if st := stackTracer(nil); !stderr.As(e.cause, &st) {
-		e.Wrap(errorsx.WithStack(err))
+	// Copy first: the package-level sentinels must never be mutated by
+	// per-request error derivation.
+	derived := *e
+	if st := stackTracer(nil); !stderr.As(derived.cause, &st) {
+		derived.Wrap(errorsx.WithStack(err))
 	} else {
-		e.Wrap(err)
+		derived.Wrap(err)
 	}
-	return e
+	return &derived
 }
 
 func (e RFC6749Error) Is(err error) bool {
@@ -494,9 +497,8 @@ func (e *RFC6749Error) WithExposeDebug(exposeDebug bool) *RFC6749Error {
 // GetDescription returns a more description description, combined with hint and debug (when available).
 func (e *RFC6749Error) GetDescription() string {
 	description := i18n.GetMessageOrDefault(e.catalog, e.ErrorField, e.lang, e.DescriptionField)
-	e.computeHintField()
-	if e.HintField != "" {
-		description += " " + e.HintField
+	if hint := e.computedHint(); hint != "" {
+		description += " " + hint
 	}
 	if e.DebugField != "" && e.exposeDebug {
 		description += " " + e.DebugField
@@ -562,8 +564,8 @@ func (e *RFC6749Error) ToValues() url.Values {
 
 	if e.useLegacyFormat {
 		values.Set("error_description", e.DescriptionField)
-		if e.HintField != "" {
-			values.Set("error_hint", e.HintField)
+		if hint := e.computedHint(); hint != "" {
+			values.Set("error_hint", hint)
 		}
 
 		if e.DebugField != "" && e.exposeDebug {
@@ -574,10 +576,12 @@ func (e *RFC6749Error) ToValues() url.Values {
 	return values
 }
 
-func (e *RFC6749Error) computeHintField() {
+// computedHint resolves the hint without mutating the receiver, so a
+// package-level sentinel shared across requests stays pristine.
+func (e *RFC6749Error) computedHint() string {
 	if e.hintIDField == "" {
-		return
+		return e.HintField
 	}
 
-	e.HintField = i18n.GetMessageOrDefault(e.catalog, e.hintIDField, e.lang, e.HintField, e.hintArgs...)
+	return i18n.GetMessageOrDefault(e.catalog, e.hintIDField, e.lang, e.HintField, e.hintArgs...)
 }

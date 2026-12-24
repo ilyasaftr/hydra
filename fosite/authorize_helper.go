@@ -97,15 +97,14 @@ func MatchRedirectURIWithClientRedirectURIs(rawurl string, client Client) (*url.
 // Loopback redirect URIs use the "http" scheme and are constructed with
 // the loopback IP literal and whatever port the client is listening on.
 func isMatchingRedirectURI(uri string, haystack []string) (string, bool) {
-	requested, err := url.Parse(uri)
-	if err != nil {
+	if _, err := url.Parse(uri); err != nil {
 		return "", false
 	}
 
 	for _, b := range haystack {
 		if b == uri {
 			return b, true
-		} else if isMatchingAsLoopback(requested, b) {
+		} else if isMatchingAsLoopback(uri, b) {
 			// We have to return the requested URL here because otherwise the port might get lost (see isMatchingAsLoopback)
 			// description.
 			return uri, true
@@ -114,7 +113,11 @@ func isMatchingRedirectURI(uri string, haystack []string) (string, bool) {
 	return "", false
 }
 
-func isMatchingAsLoopback(requested *url.URL, registeredURI string) bool {
+func isMatchingAsLoopback(requestedURI string, registeredURI string) bool {
+	requested, err := url.Parse(requestedURI)
+	if err != nil {
+		return false
+	}
 	registered, err := url.Parse(registeredURI)
 	if err != nil {
 		return false
@@ -128,29 +131,87 @@ func isMatchingAsLoopback(requested *url.URL, registeredURI string) bool {
 	// Loopback redirect URIs use the "http" scheme and are constructed with
 	// the loopback IP literal and whatever port the client is listening on.
 	// Only the port may differ from the registered URI (RFC 8252 section
-	// 7.3): the scheme must match the registered scheme exactly, so an
-	// https loopback URI can not be downgraded to http, the escaped path
-	// and query must match exactly, and neither URI may carry userinfo or a
-	// fragment.
+	// 7.3): everything else must match character-for-character, with no
+	// scheme or host case normalization, no percent-decoding, no userinfo,
+	// and no fragment (not even an empty one). In particular an https
+	// loopback URI can not be downgraded to http.
 	//
 	// Source: https://tools.ietf.org/html/rfc8252#section-7.3
-	if requested.User != nil || registered.User != nil ||
-		requested.Fragment != "" || registered.Fragment != "" {
+	if strings.Contains(requestedURI, "#") || strings.Contains(registeredURI, "#") {
 		return false
 	}
-	if requested.Scheme != registered.Scheme ||
-		(requested.Scheme != "http" && requested.Scheme != "https") {
+	if requested.User != nil || registered.User != nil {
+		return false
+	}
+	if requested.Scheme != "http" && requested.Scheme != "https" {
 		return false
 	}
 	host := requested.Hostname()
-	if !isLoopbackAddress(host) && !strings.EqualFold(host, "localhost") {
+	if !isLoopbackAddress(host) && host != "localhost" {
 		return false
 	}
-	// The port is skipped here - see codedoc above!
-	return strings.EqualFold(registered.Hostname(), host) &&
-		registered.EscapedPath() == requested.EscapedPath() &&
-		registered.RawQuery == requested.RawQuery &&
-		registered.ForceQuery == requested.ForceQuery
+	requestedNoPort, ok := stripURIPort(requestedURI)
+	if !ok {
+		return false
+	}
+	registeredNoPort, ok := stripURIPort(registeredURI)
+	if !ok {
+		return false
+	}
+	return requestedNoPort == registeredNoPort
+}
+
+// stripURIPort removes the port from the authority of a URI, returning the
+// URI otherwise unchanged. A colon with no digits after it is not a port and
+// is rejected, as is an authority that is not in host[:port] form.
+func stripURIPort(uri string) (string, bool) {
+	schemeEnd := strings.Index(uri, "://")
+	if schemeEnd < 0 {
+		return "", false
+	}
+	rest := uri[schemeEnd+3:]
+	authority := rest
+	suffix := ""
+	if i := strings.IndexAny(rest, "/?"); i >= 0 {
+		authority, suffix = rest[:i], rest[i:]
+	}
+	if authority == "" || strings.Contains(authority, "@") {
+		return "", false
+	}
+	host := authority
+	if strings.HasPrefix(authority, "[") {
+		end := strings.Index(authority, "]")
+		if end < 0 {
+			return "", false
+		}
+		host = authority[:end+1]
+		if tail := authority[end+1:]; tail != "" {
+			if !strings.HasPrefix(tail, ":") || !isAllDigits(tail[1:]) {
+				return "", false
+			}
+		}
+	} else if i := strings.LastIndex(authority, ":"); i >= 0 {
+		if !isAllDigits(authority[i+1:]) {
+			return "", false
+		}
+		host = authority[:i]
+	}
+	if host == "" {
+		return "", false
+	}
+	return uri[:schemeEnd+3] + host + suffix, true
+}
+
+func isAllDigits(s string) bool {
+	if s == "" {
+		return false
+	}
+	for _, c := range s {
+		if c < '0' || c > '9' {
+			return false
+		}
+	}
+	return true
 }
 
 // dangerousRedirectURISchemes are schemes that must never be used as an OAuth

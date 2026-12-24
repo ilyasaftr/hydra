@@ -121,7 +121,17 @@ func (c *RefreshTokenGrantHandler) HandleTokenEndpointRequest(ctx context.Contex
 		request.GrantScope(scope)
 	}
 
-	if err := c.Config.GetAudienceStrategy(ctx)(request.GetClient().GetAudience(), originalRequest.GetGrantedAudience()); err != nil {
+	// Revalidate only audiences that were both requested and granted
+	// against the client allowlist. A consent-added audience outside the
+	// allowlist was granted by the consent app, not requested by the
+	// client, so it must not break refresh; it is retained below.
+	var revalidate []string
+	for _, audience := range originalRequest.GetGrantedAudience() {
+		if originalRequest.GetRequestedAudience().Has(audience) {
+			revalidate = append(revalidate, audience)
+		}
+	}
+	if err := c.Config.GetAudienceStrategy(ctx)(request.GetClient().GetAudience(), revalidate); err != nil {
 		return err
 	}
 

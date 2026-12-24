@@ -190,22 +190,72 @@ func (p *Persister) GetDeviceCodeSession(ctx context.Context, signature string, 
 		if err != nil {
 			return nil, err
 		}
-		return fr, errors.WithStack(fosite.ErrInactiveToken)
+		// Consumed code: return the request with the invalidated error so
+		// the token handler can revoke the tokens issued from it.
+		return fr, errors.WithStack(fosite.ErrInvalidatedDeviceCode)
 	}
 
 	return r.toRequest(ctx, session, p)
 }
 
-// InvalidateDeviceCodeSession invalidates a device code session. Implements DeviceAuthStorage.
+// InvalidateDeviceCodeSession consumes a device code exactly once.
+// Implements DeviceAuthStorage. The conditional update is atomic: of two
+// concurrent redemptions only one flips device_code_active and proceeds to
+// issue tokens, the other affects zero rows and fails. The row is retained
+// (inactive) so a later presentation of the same code is detected as reuse
+// until the janitor collects it.
 func (p *Persister) InvalidateDeviceCodeSession(ctx context.Context, signature string) (err error) {
 	ctx, span := p.r.Tracer(ctx).Tracer().Start(ctx, "persistence.sql.InvalidateDeviceCodeSession")
 	defer otelx.End(span, &err)
 
 	/* #nosec G201 table is static */
-	return sqlcon.HandleError(
-		p.QueryWithNetwork(ctx).
-			Where("device_code_signature = ?", signature).
-			Delete(DeviceRequestSQL{}))
+	count, err := p.Connection(ctx).RawQuery(
+		fmt.Sprintf("UPDATE %s SET device_code_active = ? WHERE device_code_signature = ? AND nid = ? AND device_code_active = ?", sqlTableDeviceAuthCodes),
+		false, signature, p.NetworkID(ctx), true,
+	).ExecWithCount()
+	if err != nil {
+		return sqlcon.HandleError(err)
+	}
+	if count == 0 {
+		return errors.WithStack(fosite.ErrInvalidatedDeviceCode)
+	}
+	return nil
+}
+
+// FlushInactiveDeviceCodes deletes consumed or expired device code sessions
+// older than notAfter. Consumed rows must survive long enough for reuse
+// detection, so callers pass a cutoff in the past via --keep-if-younger.
+func (p *Persister) FlushInactiveDeviceCodes(ctx context.Context, notAfter time.Time, limit int, batchSize int) (err error) {
+	ctx, span := p.r.Tracer(ctx).Tracer().Start(ctx, "persistence.sql.FlushInactiveDeviceCodes")
+	defer otelx.End(span, &err)
+
+	if limit <= 0 {
+		return nil
+	}
+	if batchSize <= 0 || batchSize > limit {
+		batchSize = limit
+	}
+	deleted := 0
+	for deleted < limit {
+		// The double SELECT is necessary because MySQL does not support
+		// LIMIT in IN/ALL/ANY/SOME subqueries (same pattern as
+		// flushInactiveTokens).
+		/* #nosec G201 table and batch size are static/bounded */
+		count, err := p.Connection(ctx).RawQuery(
+			fmt.Sprintf(`DELETE FROM %s WHERE device_code_signature IN (
+				SELECT device_code_signature FROM (SELECT device_code_signature FROM %s WHERE expires_at < ? AND nid = ? ORDER BY expires_at LIMIT %d) AS s
+			)`, sqlTableDeviceAuthCodes, sqlTableDeviceAuthCodes, min(batchSize, limit-deleted)),
+			notAfter.UTC(), p.NetworkID(ctx),
+		).ExecWithCount()
+		if err != nil {
+			return sqlcon.HandleError(err)
+		}
+		if count == 0 {
+			break
+		}
+		deleted += count
+	}
+	return nil
 }
 
 // GetUserCodeSession returns a user code session from the database. Implements FositeStorer.

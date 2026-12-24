@@ -88,3 +88,16 @@ func TestErrorI18N(t *testing.T) {
 		assert.EqualValues(t, "The resource owner or authorization server denied the request. HTTP method is 'GET', expected 'POST'.", err.GetDescription())
 	})
 }
+
+// Deriving an error from a package-level sentinel must never mutate the
+// sentinel: hints, debug text, and causes are per-request data.
+func TestRFC6749ErrorDerivationDoesNotMutateSentinel(t *testing.T) {
+	derived := ErrInvalidGrant.WithTrace(errors.New("per-request cause")).WithHint("per-request hint").WithDebug("per-request debug")
+	assert.Equal(t, "per-request hint", derived.HintField)
+	assert.Equal(t, "per-request debug", derived.DebugField)
+	assert.Empty(t, ErrInvalidGrant.HintField, "sentinel hint mutated")
+	assert.Empty(t, ErrInvalidGrant.DebugField, "sentinel debug mutated")
+	assert.Nil(t, ErrInvalidGrant.Cause(), "sentinel cause mutated")
+	_ = derived.GetDescription()
+	assert.Empty(t, ErrInvalidGrant.HintField, "sentinel hint mutated by GetDescription")
+}

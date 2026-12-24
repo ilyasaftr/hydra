@@ -871,3 +871,50 @@ func TestRefreshFlowTransactional_PopulateTokenEndpointResponse(t *testing.T) {
 		})
 	}
 }
+
+// A consent-added audience outside the client allowlist must not break
+// refresh: only audiences that were both requested and granted are
+// revalidated against the allowlist, and all granted audiences are retained.
+func TestRefreshFlow_ConsentAddedAudienceRetained(t *testing.T) {
+	store := storage.NewMemoryStore()
+	client := &fosite.DefaultClient{
+		ID:         "foo",
+		GrantTypes: fosite.Arguments{"refresh_token"},
+		Scopes:     fosite.Arguments{"offline"},
+		Audience:   fosite.Arguments{"klawu-core-api"},
+	}
+	token, sig, err := hmacshaStrategy.GenerateRefreshToken(context.Background(), nil)
+	require.NoError(t, err)
+	require.NoError(t, store.CreateRefreshTokenSession(context.Background(), sig, "", &fosite.Request{
+		ID:                "refresh-request-1",
+		Client:            client,
+		RequestedScope:    fosite.Arguments{"offline"},
+		GrantedScope:      fosite.Arguments{"offline"},
+		RequestedAudience: fosite.Arguments{"klawu-core-api"},
+		GrantedAudience:   fosite.Arguments{"klawu-core-api", "consent-added-audience"},
+		Session:           &fosite.DefaultSession{Subject: "user"},
+		RequestedAt:       time.Now().UTC(),
+		Form:              url.Values{},
+	}))
+
+	handler := oauth2.RefreshTokenGrantHandler{
+		Storage:  store,
+		Strategy: &compose.CommonStrategyProvider{CoreStrategy: hmacshaStrategy},
+		Config: &fosite.Config{
+			AccessTokenLifespan:      time.Hour,
+			ScopeStrategy:            fosite.HierarchicScopeStrategy,
+			AudienceMatchingStrategy: fosite.DefaultAudienceMatchingStrategy,
+		},
+	}
+	areq := &fosite.AccessRequest{
+		GrantTypes: fosite.Arguments{"refresh_token"},
+		Request: fosite.Request{
+			Client:      client,
+			Session:     &fosite.DefaultSession{},
+			RequestedAt: time.Now().UTC(),
+			Form:        url.Values{"refresh_token": {token}},
+		},
+	}
+	require.NoError(t, handler.HandleTokenEndpointRequest(context.Background(), areq))
+	assert.ElementsMatch(t, []string{"klawu-core-api", "consent-added-audience"}, []string(areq.GetGrantedAudience()))
+}

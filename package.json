@@ -18,7 +18,7 @@
     "@openapitools/openapi-generator-cli": "2.30.2"
   },
   "devDependencies": {
-    "@noble/post-quantum": "0.8.1",
+    "@noble/post-quantum": "0.4.1",
     "cypress": "9.7.0",
     "dayjs": "1.11.20",
     "doctoc": "2.4.0",

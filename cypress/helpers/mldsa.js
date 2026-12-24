@@ -4,6 +4,9 @@
 // CNSA-2.0-aligned e2e harness: Hydra signs and accepts ML-DSA-87 only, so
 // the Cypress harness signs JWT-bearer assertions with ML-DSA-87 (pure,
 // empty context, RFC 9964 AKP JWK) instead of RS256.
+// Pinned to @noble/post-quantum 0.4.1 in the root package.json: Cypress 9
+// webpack 4 cannot parse the optional-chaining syntax in newer
+// @noble/hashes. Harness only; the oauth2-client uses current noble.
 const { ml_dsa87 } = require("@noble/post-quantum/ml-dsa.js")
 
 const base64UrlEncode = (bytes) => {
@@ -36,8 +39,8 @@ const signMlDsaJwt = (payload, secretKey) => {
     "." +
     encodeJson(payload)
   const signature = ml_dsa87.sign(
-    new TextEncoder().encode(signingInput),
     secretKey,
+    new TextEncoder().encode(signingInput),
   )
   return signingInput + "." + base64UrlEncode(signature)
 }

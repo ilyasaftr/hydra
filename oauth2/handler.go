@@ -1147,7 +1147,7 @@ func (h *Handler) introspectOAuth2Token(w http.ResponseWriter, r *http.Request) 
 		audience = fosite.Arguments{}
 	}
 
-	// Surface the DPoP binding as cnf.jkt. The stored request form is
+	// Surface the DPoP binding as cnf jkt#S512. The stored request form is
 	// authoritative; the session extra claims are a fallback for tokens
 	// issued before the form value was persisted.
 	var cnf *Confirmation

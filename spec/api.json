@@ -1617,8 +1617,8 @@
       },
       "tokenConfirmation": {
         "properties": {
-          "jkt": {
-            "description": "JKT is the base64url SHA-256 thumbprint of the bound DPoP public key.",
+          "jkt#S512": {
+            "description": "JKT is the base64url SHA-512 thumbprint (jkt#S512, draft-skokan-oauth-additional-hashes) of the bound DPoP public key.",
             "type": "string"
           }
         },

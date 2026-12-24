@@ -72,7 +72,7 @@ func (c *AuthorizeImplicitGrantHandler) HandleAuthorizeEndpointRequest(ctx conte
 func (c *AuthorizeImplicitGrantHandler) IssueImplicitAccessToken(ctx context.Context, ar fosite.AuthorizeRequester, resp fosite.AuthorizeResponder) error {
 	// Record a DPoP binding from dpop_jkt in the session extra claims
 	// before generating the token, and persist it in the stored form, so
-	// introspection surfaces cnf.jkt for implicit and hybrid tokens too.
+	// introspection surfaces cnf jkt#S512 for implicit and hybrid tokens too.
 	if jkt := ar.GetRequestForm().Get(fosite.DPoPJKTFormParameter); jkt != "" {
 		fosite.SetDPoPConfirmation(ar.GetSession(), jkt)
 	}

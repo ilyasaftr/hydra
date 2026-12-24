@@ -82,6 +82,7 @@ type Introspection struct {
 //
 // swagger:model tokenConfirmation
 type Confirmation struct {
-	// JKT is the base64url SHA-256 thumbprint of the bound DPoP public key.
-	JKT string `json:"jkt"`
+	// JKT is the base64url SHA-512 thumbprint (jkt#S512,
+	// draft-skokan-oauth-additional-hashes) of the bound DPoP public key.
+	JKT string `json:"jkt#S512"`
 }

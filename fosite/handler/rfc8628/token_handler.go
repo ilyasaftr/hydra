@@ -81,7 +81,7 @@ func (c *DeviceCodeTokenEndpointHandler) PopulateTokenEndpointResponse(ctx conte
 	}
 
 	// Persist the DPoP binding with the issued tokens: in the stored form
-	// (authoritative for introspection and refresh) and as cnf.jkt in the
+	// (authoritative for introspection and refresh) and as cnf jkt#S512 in the
 	// session extra claims. Re-asserting it here, after any token hook ran,
 	// keeps a hook from silently dropping the binding.
 	if jkt := ar.GetRequestForm().Get(fosite.DPoPJKTFormParameter); jkt != "" {

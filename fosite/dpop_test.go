@@ -42,7 +42,7 @@ func TestAccessTokenTypeDPoP(t *testing.T) {
 			tokenType: "DPoP",
 		},
 		{
-			name: "session cnf.jkt fallback is DPoP",
+			name: "session cnf jkt#S512 fallback is DPoP",
 			requester: func() fosite.Requester {
 				sess := &fosite.DefaultSession{}
 				fosite.SetDPoPConfirmation(sess, "session-thumbprint")
@@ -52,7 +52,7 @@ func TestAccessTokenTypeDPoP(t *testing.T) {
 			tokenType: "DPoP",
 		},
 		{
-			name: "form value wins over session cnf.jkt",
+			name: "form value wins over session cnf jkt#S512",
 			requester: func() fosite.Requester {
 				sess := &fosite.DefaultSession{}
 				fosite.SetDPoPConfirmation(sess, "session-thumbprint")

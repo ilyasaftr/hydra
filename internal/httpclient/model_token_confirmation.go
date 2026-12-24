@@ -20,8 +20,8 @@ var _ MappedNullable = &TokenConfirmation{}
 
 // TokenConfirmation struct for TokenConfirmation
 type TokenConfirmation struct {
-	// JKT is the base64url SHA-256 thumbprint of the bound DPoP public key.
-	Jkt *string `json:"jkt,omitempty"`
+	// JKT is the base64url SHA-512 thumbprint (jkt#S512) of the bound DPoP public key.
+	Jkt *string `json:"jkt#S512,omitempty"`
 }
 
 // NewTokenConfirmation instantiates a new TokenConfirmation object
@@ -84,7 +84,7 @@ func (o TokenConfirmation) MarshalJSON() ([]byte, error) {
 func (o TokenConfirmation) ToMap() (map[string]interface{}, error) {
 	toSerialize := map[string]interface{}{}
 	if !IsNil(o.Jkt) {
-		toSerialize["jkt"] = o.Jkt
+		toSerialize["jkt#S512"] = o.Jkt
 	}
 	return toSerialize, nil
 }

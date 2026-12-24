@@ -29,12 +29,24 @@ import (
 	"github.com/ory/hydra/v2/internal/testhelpers"
 )
 
+// assertIntrospectionCnfJKT pins the admin introspection cnf member name:
+// exactly "jkt#S512" carrying the SHA-512 thumbprint, with no legacy "jkt"
+// member alongside it.
+func assertIntrospectionCnfJKT(t *testing.T, introspected gjson.Result, jkt string) {
+	t.Helper()
+	cnf := introspected.Get("cnf").Map()
+	require.Len(t, cnf, 1, introspected.Raw)
+	assert.Equal(t, jkt, cnf["jkt#S512"].Str, introspected.Raw)
+	_, legacy := cnf["jkt"]
+	assert.False(t, legacy, introspected.Raw)
+}
+
 // TestAuthCodeDPoPBinding is the stolen-authorization-code scenario end to
 // end, through the real login and consent redirects: klawu-cli must bind
 // its authorization code to a DPoP key with dpop_jkt (RFC 9449 section
 // 10), a thief who only has the code and the PKCE verifier learns nothing
 // and gets no tokens, failed proofs do not consume the code, and the
-// issued tokens carry cnf.jkt in introspection, including after refresh.
+// issued tokens carry cnf jkt#S512 in introspection, including after refresh.
 // The required list is set through the legacy device-only config key, as
 // in the live configuration, proving it now covers the authorize
 // endpoint too.
@@ -280,7 +292,7 @@ func TestAuthCodeDPoPBinding(t *testing.T) {
 
 	introspected := testhelpers.IntrospectToken(t, accessToken, adminTS)
 	require.True(t, introspected.Get("active").Bool(), introspected.Raw)
-	assert.Equal(t, jkt, introspected.Get("cnf.jkt").Str)
+	assertIntrospectionCnfJKT(t, introspected, jkt)
 	assert.Equal(t, "DPoP", introspected.Get("token_type").Str)
 
 	// Replaying the exact proof is a replay, even against the used code.
@@ -314,7 +326,7 @@ func TestAuthCodeDPoPBinding(t *testing.T) {
 	assert.Equal(t, "DPoP", gjson.GetBytes(refreshBody, "token_type").Str)
 	refreshed := testhelpers.IntrospectToken(t, gjson.GetBytes(refreshBody, "access_token").Str, adminTS)
 	require.True(t, refreshed.Get("active").Bool(), refreshed.Raw)
-	assert.Equal(t, jkt, refreshed.Get("cnf.jkt").Str)
+	assertIntrospectionCnfJKT(t, refreshed, jkt)
 	assert.Equal(t, "DPoP", refreshed.Get("token_type").Str)
 
 	// PKCE is still required at redemption: a valid proof without the
@@ -338,7 +350,7 @@ func TestAuthCodeDPoPBinding(t *testing.T) {
 	require.Equal(t, http.StatusOK, status, body.Raw)
 	assert.Equal(t, "DPoP", body.Get("token_type").Str)
 	introspected = testhelpers.IntrospectToken(t, body.Get("access_token").Str, adminTS)
-	assert.Equal(t, jkt, introspected.Get("cnf.jkt").Str)
+	assertIntrospectionCnfJKT(t, introspected, jkt)
 	assert.Equal(t, "DPoP", introspected.Get("token_type").Str)
 
 	// Unbound: a client that is not required and does not opt in redeems

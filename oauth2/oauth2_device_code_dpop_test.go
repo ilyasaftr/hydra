@@ -35,7 +35,7 @@ import (
 // TestDeviceCodeDPoPBinding is the stolen-device-code scenario end to end:
 // klawu-cli must bind its device code to a DPoP key, a thief who only has
 // the device_code learns nothing and gets no tokens, and the issued tokens
-// carry cnf.jkt in introspection, including after refresh.
+// carry cnf jkt#S512 in introspection, including after refresh.
 func TestDeviceCodeDPoPBinding(t *testing.T) {
 	ctx := context.Background()
 	reg := testhelpers.NewRegistryMemory(t)
@@ -179,7 +179,7 @@ func TestDeviceCodeDPoPBinding(t *testing.T) {
 
 	introspected := testhelpers.IntrospectToken(t, accessToken, adminTS)
 	require.True(t, introspected.Get("active").Bool(), introspected.Raw)
-	assert.Equal(t, jkt, introspected.Get("cnf.jkt").Str)
+	assertIntrospectionCnfJKT(t, introspected, jkt)
 	assert.Equal(t, "DPoP", introspected.Get("token_type").Str)
 
 	// Replaying the used code without the key must not revoke the tokens.
@@ -199,7 +199,7 @@ func TestDeviceCodeDPoPBinding(t *testing.T) {
 	assert.Equal(t, "DPoP", body.Get("token_type").Str)
 	refreshed := testhelpers.IntrospectToken(t, body.Get("access_token").Str, adminTS)
 	require.True(t, refreshed.Get("active").Bool(), refreshed.Raw)
-	assert.Equal(t, jkt, refreshed.Get("cnf.jkt").Str)
+	assertIntrospectionCnfJKT(t, refreshed, jkt)
 	assert.Equal(t, "DPoP", refreshed.Get("token_type").Str)
 }
 

@@ -462,13 +462,34 @@ app.get("/openid/callback", async (req, res) => {
 })
 
 app.get("/openid/userinfo", async (req, res) => {
-  const client = await nc(req)
-  client
-    .userinfo(req.session.openid_token.access_token)
-    .then((ui) => res.json(ui))
-    .catch((err) => {
-      res.send(JSON.stringify({ error: err.toString() }))
-    })
+  // Userinfo is always a signed JWT in the CNSA-2.0-aligned profile;
+  // verify it against the AKP JWKS and return the claims as JSON.
+  try {
+    const response = await fetch(
+      new URL("/userinfo", config.public).toString(),
+      {
+        headers: {
+          Authorization: "Bearer " + req.session.openid_token.access_token,
+        },
+      },
+    )
+    const body = await response.text()
+    if (!response.ok) {
+      throw new Error("userinfo failed: " + response.status + " " + body)
+    }
+    const contentType = response.headers.get("content-type") || ""
+    if (
+      contentType.includes("application/jwt") ||
+      body.split(".").length === 3
+    ) {
+      res.json(await verifyToken(body.trim()))
+    } else {
+      res.json(JSON.parse(body))
+    }
+  } catch (err) {
+    console.error(err)
+    res.send(JSON.stringify({ error: err.toString() }))
+  }
 })
 
 app.get("/openid/revoke/at", async (req, res) => {

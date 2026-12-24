@@ -275,7 +275,7 @@ accessTokenStrategies.forEach((accessTokenStrategy) => {
 
           const assertion = signMlDsaJwt(
             jwtAssertion(grant),
-            invalidtestSecretKey,
+            invalidTestSecretKey,
             {
               algorithm: "ML-DSA-87",
             },

@@ -87,9 +87,9 @@ func BenchmarkAuthCode(b *testing.B) {
 		"tracing.providers.otlp.server_url": "http://localhost:4318",
 		"tracing.providers.otlp.insecure":   true,
 	})), driver.WithTracerWrapper(func(t *otelx.Tracer) *otelx.Tracer { return new(otelx.Tracer).WithOTLP(tracer) }))
-	oauth2Keys, err := jwk.GenerateJWK(jose.ES256, x.OAuth2JWTKeyName, "sig")
+	oauth2Keys, err := jwk.GenerateJWK(jose.MLDSA87, x.OAuth2JWTKeyName, "sig")
 	require.NoError(b, err)
-	oidcKeys, err := jwk.GenerateJWK(jose.ES256, x.OpenIDConnectKeyName, "sig")
+	oidcKeys, err := jwk.GenerateJWK(jose.MLDSA87, x.OpenIDConnectKeyName, "sig")
 	require.NoError(b, err)
 	_, _ = oauth2Keys, oidcKeys
 	require.NoError(b, reg.KeyManager().UpdateKeySet(ctx, x.OAuth2JWTKeyName, oauth2Keys))

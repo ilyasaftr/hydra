@@ -115,7 +115,7 @@ func Encode(ctx context.Context, cipher aead.Cipher, val any, opts ...CodecOptio
 	// Steps:
 	// 1. Encode to JSON
 	// 2. GZIP
-	// 3. Encrypt with AEAD (XChaCha20-Poly1305) + Base64 URL-encode
+	// 3. Encrypt with AEAD (AES-256-GCM) + Base64 URL-encode
 	var b bytes.Buffer
 
 	gz, err := gzip.NewWriterLevel(&b, gzip.BestCompression)

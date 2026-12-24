@@ -10,7 +10,7 @@ import (
 	"crypto/elliptic"
 	"crypto/mldsa"
 	"crypto/rand"
-	"crypto/sha256"
+	"crypto/sha512"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -47,7 +47,7 @@ func (m *memoryBlacklist) SetClientAssertionJWT(_ context.Context, jti string, _
 
 func thumbprint(t *testing.T, pub *mldsa.PublicKey) string {
 	t.Helper()
-	thumb, err := (&jose.JSONWebKey{Key: pub, Algorithm: dpop.Algorithm}).Thumbprint(crypto.SHA256)
+	thumb, err := (&jose.JSONWebKey{Key: pub, Algorithm: dpop.Algorithm}).Thumbprint(crypto.SHA512)
 	require.NoError(t, err)
 	return base64.RawURLEncoding.EncodeToString(thumb)
 }
@@ -58,7 +58,7 @@ func signProof(t *testing.T, key *mldsa.PrivateKey, claims map[string]any) strin
 	require.NoError(t, err)
 	pub := jose.JSONWebKey{Key: key.PublicKey(), Algorithm: dpop.Algorithm, Use: "sig"}
 	signer, err := jose.NewSigner(
-		jose.SigningKey{Algorithm: jose.MLDSA44, Key: key},
+		jose.SigningKey{Algorithm: jose.MLDSA87, Key: key},
 		(&jose.SignerOptions{}).WithType("dpop+jwt").WithHeader("jwk", pub),
 	)
 	require.NoError(t, err)
@@ -70,20 +70,20 @@ func signProof(t *testing.T, key *mldsa.PrivateKey, claims map[string]any) strin
 }
 
 func proofClaims(now time.Time, code string) map[string]any {
-	sum := sha256.Sum256([]byte(code))
+	sum := sha512.Sum512([]byte(code))
 	return map[string]any{
 		"jti":    "jti-1",
 		"htm":    "POST",
 		"htu":    "https://issuer.example/oauth2/token",
 		"iat":    now.Unix(),
-		"c_s256": base64.RawURLEncoding.EncodeToString(sum[:]),
+		"c_s512": base64.RawURLEncoding.EncodeToString(sum[:]),
 	}
 }
 
-func TestVerifyProofMLDSA44(t *testing.T) {
+func TestVerifyProofMLDSA87(t *testing.T) {
 	ctx := context.Background()
 	now := time.Now().UTC()
-	key, err := mldsa.GenerateKey(mldsa.MLDSA44())
+	key, err := mldsa.GenerateKey(mldsa.MLDSA87())
 	require.NoError(t, err)
 	exp := dpop.Expectation{
 		HTU:             "https://issuer.example/oauth2/token",
@@ -92,9 +92,9 @@ func TestVerifyProofMLDSA44(t *testing.T) {
 		RequireCodeHash: true,
 	}
 	proof := signProof(t, key, proofClaims(now, "code-1"))
-	// ML-DSA-44 proof must fit the 8 KiB header cap.
-	assert.LessOrEqual(t, len(proof), 8<<10)
-	t.Logf("ML-DSA-44 DPoP proof size: %d bytes", len(proof))
+	// ML-DSA-87 proof must fit the 16 KiB header cap.
+	assert.LessOrEqual(t, len(proof), 16<<10)
+	t.Logf("ML-DSA-87 DPoP proof size: %d bytes", len(proof))
 
 	store := &memoryBlacklist{seen: map[string]bool{}}
 	require.NoError(t, dpop.VerifyProof(ctx, store, &fosite.Config{}, []string{proof}, exp, now))
@@ -106,9 +106,9 @@ func TestVerifyProofMLDSA44(t *testing.T) {
 func TestVerifyProofRejects(t *testing.T) {
 	ctx := context.Background()
 	now := time.Now().UTC()
-	key, err := mldsa.GenerateKey(mldsa.MLDSA44())
+	key, err := mldsa.GenerateKey(mldsa.MLDSA87())
 	require.NoError(t, err)
-	other, err := mldsa.GenerateKey(mldsa.MLDSA44())
+	other, err := mldsa.GenerateKey(mldsa.MLDSA87())
 	require.NoError(t, err)
 	exp := dpop.Expectation{
 		HTU:             "https://issuer.example/oauth2/token",
@@ -123,7 +123,7 @@ func TestVerifyProofRejects(t *testing.T) {
 		err := dpop.VerifyProof(ctx, freshStore(), &fosite.Config{}, []string{proof}, exp, now)
 		assert.ErrorIs(t, err, dpop.ErrWrongKey)
 	})
-	t.Run("c_s256 mismatch", func(t *testing.T) {
+	t.Run("c_s512 mismatch", func(t *testing.T) {
 		proof := signProof(t, key, proofClaims(now, "other-code"))
 		assert.Error(t, dpop.VerifyProof(ctx, freshStore(), &fosite.Config{}, []string{proof}, exp, now))
 	})
@@ -196,9 +196,9 @@ func TestVerifyProofNonceMode(t *testing.T) {
 	now := time.Now().UTC()
 	secret := []byte("0123456789abcdef0123456789abcdef")
 	htu := "https://issuer.example/oauth2/token"
-	key, err := mldsa.GenerateKey(mldsa.MLDSA44())
+	key, err := mldsa.GenerateKey(mldsa.MLDSA87())
 	require.NoError(t, err)
-	other, err := mldsa.GenerateKey(mldsa.MLDSA44())
+	other, err := mldsa.GenerateKey(mldsa.MLDSA87())
 	require.NoError(t, err)
 	exp := dpop.Expectation{
 		HTU:             htu,
@@ -288,9 +288,9 @@ func TestVerifyProofNonceMode(t *testing.T) {
 
 func TestVerifyBoundRefresh(t *testing.T) {
 	now := time.Now().UTC()
-	key, err := mldsa.GenerateKey(mldsa.MLDSA44())
+	key, err := mldsa.GenerateKey(mldsa.MLDSA87())
 	require.NoError(t, err)
-	other, err := mldsa.GenerateKey(mldsa.MLDSA44())
+	other, err := mldsa.GenerateKey(mldsa.MLDSA87())
 	require.NoError(t, err)
 	jkt := thumbprint(t, key.PublicKey())
 	cfg := &fosite.Config{
@@ -347,7 +347,7 @@ func ctxWithDPoPProof(proof string) context.Context {
 
 func TestBindDirectGrant(t *testing.T) {
 	now := time.Now().UTC()
-	key, err := mldsa.GenerateKey(mldsa.MLDSA44())
+	key, err := mldsa.GenerateKey(mldsa.MLDSA87())
 	require.NoError(t, err)
 	jkt := thumbprint(t, key.PublicKey())
 	cfg := &fosite.Config{AccessTokenIssuer: "https://issuer.example"}
@@ -425,4 +425,28 @@ func TestVerifyBoundRefreshMustBind(t *testing.T) {
 	// Metadata-bound client refreshes directly at Hydra: no exemption,
 	// a missing proof is invalid_dpop_proof.
 	assert.ErrorIs(t, dpop.VerifyBoundRefresh(ctx, store, cfg, boundClient, jkt), fosite.ErrInvalidDPoPProof)
+}
+
+// ML-DSA-44 is a middle tier: proofs signed with it are rejected even
+// when otherwise well-formed (CNSA-2.0-aligned, future-first).
+func TestVerifyProofRejectsMLDSA44(t *testing.T) {
+	ctx := context.Background()
+	now := time.Now().UTC()
+	key, err := mldsa.GenerateKey(mldsa.MLDSA44())
+	require.NoError(t, err)
+	payload, err := json.Marshal(proofClaims(now, "code-1"))
+	require.NoError(t, err)
+	pub := jose.JSONWebKey{Key: key.PublicKey(), Algorithm: "ML-DSA-44", Use: "sig"}
+	signer, err := jose.NewSigner(
+		jose.SigningKey{Algorithm: jose.MLDSA44, Key: key},
+		(&jose.SignerOptions{}).WithType("dpop+jwt").WithHeader("jwk", pub),
+	)
+	require.NoError(t, err)
+	obj, err := signer.Sign(payload)
+	require.NoError(t, err)
+	proof, err := obj.CompactSerialize()
+	require.NoError(t, err)
+	exp := dpop.Expectation{HTU: "https://issuer.example/oauth2/token", Code: "code-1", RequireCodeHash: true}
+	err = dpop.VerifyProof(ctx, &memoryBlacklist{seen: map[string]bool{}}, &fosite.Config{}, []string{proof}, exp, now)
+	require.Error(t, err)
 }

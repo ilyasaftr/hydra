@@ -35,8 +35,8 @@ func TestOIDCImplicitFlowPublicClientPKCE(t *testing.T) {
 		},
 	}
 	f := compose.ComposeAllEnabled(&fosite.Config{
-		GlobalSecret: []byte("some-secret-thats-random-some-secret-thats-random-"),
-	}, fositeStore, gen.MustRSAKey())
+		GlobalSecret: []byte("some-secret-thats-random-some-secret-thats-random-some-secret-0123456789"),
+	}, fositeStore, gen.MustMLDSA87Key())
 	ts := mockServer(t, f, session)
 	defer ts.Close()
 
@@ -64,7 +64,7 @@ func TestOIDCImplicitFlowPublicClientPKCE(t *testing.T) {
 			description:   "should pass id token (id_token code) with PKCE applied.",
 			setup:         func() {},
 			codeVerifier:  "e7343b9bee0847e3b589ccb60d124ff81adcba6067b84f79b092f86249111fdc",
-			codeChallenge: "J11vOtKUitab04a_N0Ogm0dQBytTgl0fgHzYk4xUryo",
+			codeChallenge: "PigZM0rWEnX122s3KfLkTGBtb_IfQW710ZbG7UKrAXdfk_v6foj88bneUwFNh4uzMwpUjVHO_6nC6uDVPuAbrw",
 		},
 	} {
 		t.Run(fmt.Sprintf("case=%d/description=%s", k, c.description), func(t *testing.T) {
@@ -72,7 +72,7 @@ func TestOIDCImplicitFlowPublicClientPKCE(t *testing.T) {
 
 			var callbackURL *url.URL
 			authURL := strings.Replace(oauthClient.AuthCodeURL(state), "response_type=code", "response_type="+c.responseType, -1) +
-				"&nonce=" + c.nonce + "&code_challenge_method=S256&code_challenge=" + c.codeChallenge
+				"&nonce=" + c.nonce + "&code_challenge_method=S512&code_challenge=" + c.codeChallenge
 			client := &http.Client{
 				CheckRedirect: func(req *http.Request, via []*http.Request) error {
 					callbackURL = req.URL

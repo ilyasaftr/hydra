@@ -42,7 +42,7 @@ func (r ApiCreateJsonWebKeySetRequest) Execute() (*JsonWebKeySet, *http.Response
 /*
 CreateJsonWebKeySet Create JSON Web Key
 
-This endpoint is capable of generating JSON Web Key Sets for you. There are different strategies available, such as symmetric cryptographic keys (HS256, HS512) and asymmetric cryptographic keys (RS256, ECDSA). If the specified JSON Web Key Set does not exist, it will be created.
+This endpoint is capable of generating JSON Web Key Sets for you. Only ML-DSA-87 AKP signing keys are supported. If the specified JSON Web Key Set does not exist, it will be created.
 
 If the set already exists, the newly generated key is added to it and all existing keys are kept. This allows you to rotate keys: tokens signed with an older key in the set remain verifiable. Exception: when Ory Hydra is configured to use a Hardware Security Module (HSM), generating a key replaces the set, which then contains only the new key. To replace a set and all of its keys instead, use the `setJsonWebKeySet` operation (`PUT /admin/keys/{set}`).
 

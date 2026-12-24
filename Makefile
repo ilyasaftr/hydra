@@ -1,5 +1,7 @@
 SHELL=/bin/bash -o pipefail
 
+export GOFIPS140 := v1.26.0
+
 export PATH 		:= .bin:${PATH}
 export PWD 			:= $(shell pwd)
 export IMAGE_TAG 	:= $(if $(IMAGE_TAG),$(IMAGE_TAG),latest)

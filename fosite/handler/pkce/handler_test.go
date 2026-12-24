@@ -5,7 +5,7 @@ package pkce_test
 
 import (
 	"context"
-	"crypto/sha256"
+	"crypto/sha512"
 	"encoding/base64"
 	"fmt"
 	"testing"
@@ -71,18 +71,10 @@ func TestPKCEHandleAuthorizeEndpointRequest(t *testing.T) {
 	r.ResponseTypes = fosite.Arguments{"code", "id_token"}
 	require.Error(t, h.HandleAuthorizeEndpointRequest(context.Background(), r, w))
 
-	c.Public = true
-	config.EnablePKCEPlainChallengeMethod = true
-	require.NoError(t, h.HandleAuthorizeEndpointRequest(context.Background(), r, w))
-
-	c.Public = false
-	config.EnablePKCEPlainChallengeMethod = true
-	require.NoError(t, h.HandleAuthorizeEndpointRequest(context.Background(), r, w))
-
-	config.EnablePKCEPlainChallengeMethod = false
+	r.Form.Set("code_challenge_method", "S256")
 	require.Error(t, h.HandleAuthorizeEndpointRequest(context.Background(), r, w))
 
-	r.Form.Set("code_challenge_method", "S256")
+	r.Form.Set("code_challenge_method", "S512")
 	r.Form.Set("code_challenge", "")
 	config.EnforcePKCE = true
 	require.Error(t, h.HandleAuthorizeEndpointRequest(context.Background(), r, w))
@@ -99,16 +91,15 @@ func TestPKCEHandlerValidate(t *testing.T) {
 	h := &pkce.Handler{Storage: s, Strategy: msp, Config: config}
 	pc := &fosite.DefaultClient{Public: true}
 
-	s256verifier := "KGCt4m8AmjUvIR5ArTByrmehjtbxn1A49YpTZhsH8N7fhDr7LQayn9xx6mck"
-	hash := sha256.New()
-	hash.Write([]byte(s256verifier))
-	s256challenge := base64.RawURLEncoding.EncodeToString(hash.Sum([]byte{}))
+	s512verifier := "KGCt4m8AmjUvIR5ArTByrmehjtbxn1A49YpTZhsH8N7fhDr7LQayn9xx6mck"
+	hash := sha512.New()
+	hash.Write([]byte(s512verifier))
+	s512challenge := base64.RawURLEncoding.EncodeToString(hash.Sum([]byte{}))
 
 	for k, tc := range []struct {
 		d             string
 		grant         string
 		force         bool
-		enablePlain   bool
 		challenge     string
 		method        string
 		verifier      string
@@ -124,15 +115,14 @@ func TestPKCEHandlerValidate(t *testing.T) {
 			expectErrDesc: "The handler is not responsible for this request.",
 		},
 		{
-			d:           "passes with private client",
-			grant:       "authorization_code",
-			challenge:   "foofoofoofoofoofoofoofoofoofoofoofoofoofoofoofoofoofoofoofoofoofoofoofoofoofoofoofoofoofoofoofoofoofoofoo",
-			verifier:    "foofoofoofoofoofoofoofoofoofoofoofoofoofoofoofoofoofoofoofoofoofoofoofoofoofoofoofoofoofoofoofoofoofoofoo",
-			method:      "plain",
-			client:      &fosite.DefaultClient{Public: false},
-			enablePlain: true,
-			force:       true,
-			code:        "valid-code-1",
+			d:         "passes with private client",
+			grant:     "authorization_code",
+			challenge: s512challenge,
+			verifier:  s512verifier,
+			method:    "S512",
+			client:    &fosite.DefaultClient{Public: false},
+			force:     true,
+			code:      "valid-code-1",
 		},
 		{
 			d:             "fails because invalid code",
@@ -156,37 +146,35 @@ func TestPKCEHandlerValidate(t *testing.T) {
 			client:        pc,
 			code:          "valid-code-4",
 			expectErr:     fosite.ErrInvalidRequest,
-			expectErrDesc: "The request is missing a required parameter, includes an invalid parameter value, includes a parameter more than once, or is otherwise malformed. Clients must use code_challenge_method=S256, plain is not allowed. The server is configured in a way that enforces PKCE S256 as challenge method for clients.",
+			expectErrDesc: "The request is missing a required parameter, includes an invalid parameter value, includes a parameter more than once, or is otherwise malformed. Clients must use code_challenge_method=S512 (draft-skokan-oauth-additional-hashes-04); S256 and plain are not allowed.",
 		},
 		{
-			d:           "passes",
-			grant:       "authorization_code",
-			challenge:   "foofoofoofoofoofoofoofoofoofoofoofoofoofoofoofoofoofoofoofoofoofoofoofoofoofoofoofoofoofoofoo",
-			verifier:    "foofoofoofoofoofoofoofoofoofoofoofoofoofoofoofoofoofoofoofoofoofoofoofoofoofoofoofoofoofoofoo",
-			client:      pc,
-			enablePlain: true,
-			force:       true,
-			code:        "valid-code-5",
+			d:         "passes",
+			grant:     "authorization_code",
+			challenge: s512challenge,
+			verifier:  s512verifier,
+			method:    "S512",
+			client:    pc,
+			force:     true,
+			code:      "valid-code-5",
 		},
 		{
-			d:           "passes",
-			grant:       "authorization_code",
-			challenge:   "foofoofoofoofoofoofoofoofoofoofoofoofoofoofoofoofoofoofoofoofoofoofoofoofoofoofoo",
-			verifier:    "foofoofoofoofoofoofoofoofoofoofoofoofoofoofoofoofoofoofoofoofoofoofoofoofoofoofoo",
-			method:      "plain",
-			client:      pc,
-			enablePlain: true,
-			force:       true,
-			code:        "valid-code-6",
+			d:         "passes",
+			grant:     "authorization_code",
+			challenge: s512challenge,
+			verifier:  s512verifier,
+			method:    "S512",
+			client:    pc,
+			force:     true,
+			code:      "valid-code-6",
 		},
 		{
 			d:             "fails because challenge and verifier do not match",
 			grant:         "authorization_code",
 			challenge:     "not-foo",
 			verifier:      "foofoofoofoofoofoofoofoofoofoofoofoofoofoofoofoofoofoofoofoofoofoofoofoofoofoofoofoofoofoofoofoo",
-			method:        "plain",
+			method:        "S512",
 			client:        pc,
-			enablePlain:   true,
 			code:          "valid-code-7",
 			expectErr:     fosite.ErrInvalidGrant,
 			expectErrDesc: "The provided authorization grant (e.g., authorization code, resource owner credentials) or refresh token is invalid, expired, revoked, does not match the redirection URI used in the authorization request, or was issued to another client. The PKCE code challenge did not match the code verifier.",
@@ -196,8 +184,8 @@ func TestPKCEHandlerValidate(t *testing.T) {
 			grant:         "authorization_code",
 			challenge:     "not-foonot-foonot-foonot-foonot-foonot-foonot-foonot-foo",
 			verifier:      "foofoofoofoofoofoofoofoofoofoofoofoofoofoofoofoofoofoo",
+			method:        "S512",
 			client:        pc,
-			enablePlain:   true,
 			code:          "valid-code-8",
 			expectErr:     fosite.ErrInvalidGrant,
 			expectErrDesc: "The provided authorization grant (e.g., authorization code, resource owner credentials) or refresh token is invalid, expired, revoked, does not match the redirection URI used in the authorization request, or was issued to another client. The PKCE code challenge did not match the code verifier.",
@@ -207,7 +195,7 @@ func TestPKCEHandlerValidate(t *testing.T) {
 			grant:         "authorization_code",
 			challenge:     "foo",
 			verifier:      "foo",
-			method:        "S256",
+			method:        "S512",
 			client:        pc,
 			force:         true,
 			code:          "valid-code-9",
@@ -219,7 +207,7 @@ func TestPKCEHandlerValidate(t *testing.T) {
 			grant:         "authorization_code",
 			challenge:     "foo",
 			verifier:      "foofoofoofoofoofoofoofoofoofoofoofoofoofoofoofoofoofoofoofoofoofoofoofoofoofoofoofoofoofoofoofoofoofoofoofoofoofoofoofoofoofoofoofoofoofoofoofoofoofoofoofoofoofoofoofoofoofoofoofoofoofoofoofoofoofoofoofoofoofoofoofoofoofoofoofoofoofoofoofoofoofoofoofoofoofoofoofoofoofoofoofoofoofoo",
-			method:        "S256",
+			method:        "S512",
 			client:        pc,
 			force:         true,
 			code:          "valid-code-10",
@@ -231,7 +219,7 @@ func TestPKCEHandlerValidate(t *testing.T) {
 			grant:         "authorization_code",
 			challenge:     "foo",
 			verifier:      `(!"/$%Z&$T()/)OUZI>$"&=/T(PUOI>"%/)TUOI&/(O/()RGTE>=/(%"/()="$/)(=()=/R/()=))`,
-			method:        "S256",
+			method:        "S512",
 			client:        pc,
 			force:         true,
 			code:          "valid-code-11",
@@ -243,7 +231,7 @@ func TestPKCEHandlerValidate(t *testing.T) {
 			grant:         "authorization_code",
 			challenge:     "Zm9vZm9vZm9vZm9vZm9vZm9vZm9vZm9vZm9vZm9vZm9vZm9vZm9vZm9vZm9vZm9vZm9vZm9vZm9vZm9vZm9vZm9vZm9vZm9v",
 			verifier:      "Zm9vZm9vZm9vZm9vZm9vZm9vZm9vZm9vZm9vZm9vZm9vZm9vZm9vZm9vZm9vZm9vZm9vZm9vZm9vZm9vZm9vZm9vZm9vZm9v",
-			method:        "S256",
+			method:        "S512",
 			client:        pc,
 			force:         true,
 			code:          "valid-code-12",
@@ -253,9 +241,9 @@ func TestPKCEHandlerValidate(t *testing.T) {
 		{
 			d:         "passes because challenge and verifier match",
 			grant:     "authorization_code",
-			challenge: s256challenge,
-			verifier:  s256verifier,
-			method:    "S256",
+			challenge: s512challenge,
+			verifier:  s512verifier,
+			method:    "S512",
 			client:    pc,
 			force:     true,
 			code:      "valid-code-13",
@@ -277,7 +265,6 @@ func TestPKCEHandlerValidate(t *testing.T) {
 		},
 	} {
 		t.Run(fmt.Sprintf("case=%d/description=%s", k, tc.d), func(t *testing.T) {
-			config.EnablePKCEPlainChallengeMethod = tc.enablePlain
 			config.EnforcePKCE = tc.force
 			ms.signature = tc.code
 			ar := fosite.NewAuthorizeRequest()
@@ -322,7 +309,6 @@ func TestPKCEHandleTokenEndpointRequest(t *testing.T) {
 		d           string
 		force       bool
 		forcePublic bool
-		enablePlain bool
 		challenge   string
 		method      string
 		expectErr   bool
@@ -337,18 +323,17 @@ func TestPKCEHandleTokenEndpointRequest(t *testing.T) {
 			force:     true,
 		},
 		{
-			d:           "should fail because force is enabled and no challenge was given",
-			force:       true,
-			enablePlain: true,
-			expectErr:   true,
-			method:      "S256",
+			d:         "should fail because force is enabled and no challenge was given",
+			force:     true,
+			expectErr: true,
+			method:    "S512",
 		},
 		{
 			d:           "should fail because forcePublic is enabled, the client is public, and no challenge was given",
 			forcePublic: true,
 			client:      &fosite.DefaultClient{Public: true},
 			expectErr:   true,
-			method:      "S256",
+			method:      "S512",
 		},
 		{
 			d:         "should fail because although force is enabled and a challenge was given, plain is disabled",
@@ -371,25 +356,24 @@ func TestPKCEHandleTokenEndpointRequest(t *testing.T) {
 			challenge: "challenge",
 		},
 		{
-			d:         "should pass because force is enabled with challenge given and method is S256",
+			d:         "should pass because force is enabled with challenge given and method is S512",
 			force:     true,
-			method:    "S256",
+			method:    "S512",
 			challenge: "challenge",
 		},
 		{
-			d:           "should pass because forcePublic is enabled with challenge given and method is S256",
+			d:           "should pass because forcePublic is enabled with challenge given and method is S512",
 			forcePublic: true,
 			client:      &fosite.DefaultClient{Public: true},
-			method:      "S256",
+			method:      "S512",
 			challenge:   "challenge",
 		},
 	} {
 		t.Run(fmt.Sprintf("case=%d/description=%s", k, tc.d), func(t *testing.T) {
 			h := &pkce.Handler{
 				Config: &fosite.Config{
-					EnforcePKCE:                    tc.force,
-					EnforcePKCEForPublicClients:    tc.forcePublic,
-					EnablePKCEPlainChallengeMethod: tc.enablePlain,
+					EnforcePKCE:                 tc.force,
+					EnforcePKCEForPublicClients: tc.forcePublic,
 				},
 			}
 

@@ -19,7 +19,7 @@ type OpenIDConnectImplicitHandler struct {
 
 	AuthorizeImplicitGrantTypeHandler *oauth2.AuthorizeImplicitGrantHandler
 	OpenIDConnectRequestValidator     *OpenIDConnectRequestValidator
-	RS256JWTStrategy                  *jwt.DefaultSigner
+	JWTStrategy                       *jwt.DefaultSigner
 
 	Config interface {
 		fosite.IDTokenLifespanProvider

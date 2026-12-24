@@ -463,6 +463,11 @@ type oidcConfiguration struct {
 	// listed in the dpop_required_clients configuration must do so.
 	DPoPSigningAlgValuesSupported []string `json:"dpop_signing_alg_values_supported"`
 
+	// DPoP JKT Methods Supported (draft-skokan-oauth-additional-hashes-04):
+	// hash methods accepted for the dpop_jkt binding parameter. Only
+	// S512; empty when DPoP is disabled.
+	DPoPJKTMethodsSupported []string `json:"dpop_jkt_methods_supported"`
+
 	// OpenID Connect Verifiable Credentials Endpoint
 	//
 	// Contains the URL of the Verifiable Credentials Endpoint.
@@ -511,6 +516,13 @@ func dpopDiscoveryAlgs(ctx context.Context, c *config.DefaultProvider) []string 
 	return cfg.AllowedAlgorithms
 }
 
+func dpopJKTMethodsDiscovery(ctx context.Context, c *config.DefaultProvider) []string {
+	if !dpop.Policy(ctx, c).Enabled {
+		return []string{}
+	}
+	return []string{"S512"}
+}
+
 // swagger:route GET /.well-known/openid-configuration oidc discoverOidcConfiguration
 //
 // # OpenID Connect Discovery
@@ -549,64 +561,49 @@ func (h *Handler) discoverOidcConfiguration(w http.ResponseWriter, r *http.Reque
 			signingAlgs = append(signingAlgs, alg)
 		}
 	}
-	if len(signingAlgs) == 0 {
-		signingAlgs = keyAlgs
-	}
 	h.r.Writer().Write(w, r, &oidcConfiguration{
-		Issuer:                             h.c.IssuerURL(ctx).String(),
-		AuthURL:                            h.c.OAuth2AuthURL(ctx).String(),
-		DeviceAuthorizationURL:             h.c.OAuth2DeviceAuthorisationURL(ctx).String(),
-		TokenURL:                           h.c.OAuth2TokenURL(ctx).String(),
-		JWKsURI:                            h.c.JWKSURL(ctx).String(),
-		RevocationEndpoint:                 urlx.AppendPaths(h.c.IssuerURL(ctx), RevocationPath).String(),
-		RegistrationEndpoint:               h.c.OAuth2ClientRegistrationURL(ctx).String(),
-		SubjectTypes:                       h.c.SubjectTypesSupported(ctx),
-		ResponseTypes:                      []string{"code", "code id_token", "id_token", "token id_token", "token", "token id_token code"},
-		ClaimsSupported:                    h.c.OIDCDiscoverySupportedClaims(ctx),
-		ScopesSupported:                    h.c.OIDCDiscoverySupportedScope(ctx),
-		UserinfoEndpoint:                   h.c.OIDCDiscoveryUserinfoEndpoint(ctx).String(),
-		TokenEndpointAuthMethodsSupported:  []string{"client_secret_post", "client_secret_basic", "private_key_jwt", "none"},
-		IDTokenSigningAlgValuesSupported:   signingAlgs,
-		IDTokenSignedResponseAlg:           signingAlgs,
-		UserinfoSignedResponseAlg:          signingAlgs,
-		GrantTypesSupported:                []string{"authorization_code", "implicit", "client_credentials", "refresh_token", "urn:ietf:params:oauth:grant-type:device_code"},
-		ResponseModesSupported:             []string{"query", "fragment", "form_post"},
-		UserinfoSigningAlgValuesSupported:  append([]string{"none"}, signingAlgs...),
-		RequestParameterSupported:          true,
-		RequestURIParameterSupported:       true,
-		RequireRequestURIRegistration:      true,
-		BackChannelLogoutSupported:         true,
-		BackChannelLogoutSessionSupported:  true,
-		FrontChannelLogoutSupported:        true,
-		FrontChannelLogoutSessionSupported: true,
-		EndSessionEndpoint:                 urlx.AppendPaths(h.c.IssuerURL(ctx), LogoutPath).String(),
-		RequestObjectSigningAlgValuesSupported: []string{
-			"none",
-			"RS256", "RS384", "RS512",
-			"PS256", "PS384", "PS512",
-			"ES256", "ES384", "ES512",
-			"EdDSA",
-			"ML-DSA-44", "ML-DSA-65", "ML-DSA-87",
-		},
-		CodeChallengeMethodsSupported: []string{"plain", "S256"},
+		Issuer:                                 h.c.IssuerURL(ctx).String(),
+		AuthURL:                                h.c.OAuth2AuthURL(ctx).String(),
+		DeviceAuthorizationURL:                 h.c.OAuth2DeviceAuthorisationURL(ctx).String(),
+		TokenURL:                               h.c.OAuth2TokenURL(ctx).String(),
+		JWKsURI:                                h.c.JWKSURL(ctx).String(),
+		RevocationEndpoint:                     urlx.AppendPaths(h.c.IssuerURL(ctx), RevocationPath).String(),
+		RegistrationEndpoint:                   h.c.OAuth2ClientRegistrationURL(ctx).String(),
+		SubjectTypes:                           h.c.SubjectTypesSupported(ctx),
+		ResponseTypes:                          []string{"code", "code id_token", "id_token", "token id_token", "token", "token id_token code"},
+		ClaimsSupported:                        h.c.OIDCDiscoverySupportedClaims(ctx),
+		ScopesSupported:                        h.c.OIDCDiscoverySupportedScope(ctx),
+		UserinfoEndpoint:                       h.c.OIDCDiscoveryUserinfoEndpoint(ctx).String(),
+		TokenEndpointAuthMethodsSupported:      []string{"client_secret_post", "client_secret_basic", "private_key_jwt", "none"},
+		IDTokenSigningAlgValuesSupported:       signingAlgs,
+		IDTokenSignedResponseAlg:               signingAlgs,
+		UserinfoSignedResponseAlg:              signingAlgs,
+		GrantTypesSupported:                    []string{"authorization_code", "implicit", "client_credentials", "refresh_token", "urn:ietf:params:oauth:grant-type:device_code"},
+		ResponseModesSupported:                 []string{"query", "fragment", "form_post"},
+		UserinfoSigningAlgValuesSupported:      signingAlgs,
+		RequestParameterSupported:              true,
+		RequestURIParameterSupported:           true,
+		RequireRequestURIRegistration:          true,
+		BackChannelLogoutSupported:             true,
+		BackChannelLogoutSessionSupported:      true,
+		FrontChannelLogoutSupported:            true,
+		FrontChannelLogoutSessionSupported:     true,
+		EndSessionEndpoint:                     urlx.AppendPaths(h.c.IssuerURL(ctx), LogoutPath).String(),
+		RequestObjectSigningAlgValuesSupported: signingAlgs,
+		CodeChallengeMethodsSupported:          []string{"S512"},
 		// Advertised from oauth2.dpop.*: dpop_jkt binding is honored
 		// opt-in for every client, not only for the clients required
 		// to use it, so the capability exists whether or not any
 		// client is configured as required. Empty when DPoP is
 		// disabled by configuration.
 		DPoPSigningAlgValuesSupported: dpopDiscoveryAlgs(ctx, h.c),
+		DPoPJKTMethodsSupported:       dpopJKTMethodsDiscovery(ctx, h.c),
 		CredentialsEndpointDraft00:    h.c.CredentialsEndpointURL(ctx).String(),
 		CredentialsSupportedDraft00: []CredentialSupportedDraft00{{
 			Format:                               "jwt_vc_json",
 			Types:                                []string{"VerifiableCredential", "UserInfoCredential"},
 			CryptographicBindingMethodsSupported: []string{"jwk"},
-			CryptographicSuitesSupported: []string{
-				"PS256", "RS256", "ES256",
-				"PS384", "RS384", "ES384",
-				"PS512", "RS512", "ES512",
-				"EdDSA",
-				"ML-DSA-44", "ML-DSA-65", "ML-DSA-87",
-			},
+			CryptographicSuitesSupported:         signingAlgs,
 		}},
 	})
 }
@@ -749,18 +746,14 @@ func (h *Handler) getOidcUserInfo(w http.ResponseWriter, r *http.Request) {
 	}
 	interim["aud"] = aud
 
-	if c.UserinfoSignedResponseAlg != "" && c.UserinfoSignedResponseAlg != "none" {
+	if c.UserinfoSignedResponseAlg == "" || c.UserinfoSignedResponseAlg == fosite.SigningAlgorithm {
 		// Sign with the newest key for the algorithm the client
 		// configured; fail closed when the set has no such key
 		// instead of silently using a different algorithm.
-		if !slices.Contains(fosite.SigningAlgorithms, c.UserinfoSignedResponseAlg) {
-			h.r.Writer().WriteError(w, r, errors.WithStack(fosite.ErrServerError.WithHintf("Unsupported userinfo signing algorithm '%s'.", c.UserinfoSignedResponseAlg)))
-			return
-		}
 		interim["jti"] = uuid.New()
 		interim["iat"] = time.Now().Unix()
 
-		signCtx := jwt.WithSigningAlgorithm(ctx, c.UserinfoSignedResponseAlg)
+		signCtx := jwt.WithSigningAlgorithm(ctx, fosite.SigningAlgorithm)
 		token, _, err := h.r.OpenIDJWTSigner().Generate(signCtx, interim, &jwt.Headers{
 			Extra: map[string]interface{}{},
 		})
@@ -771,8 +764,6 @@ func (h *Handler) getOidcUserInfo(w http.ResponseWriter, r *http.Request) {
 
 		w.Header().Set("Content-Type", "application/jwt")
 		_, _ = w.Write([]byte(token))
-	} else if c.UserinfoSignedResponseAlg == "" || c.UserinfoSignedResponseAlg == "none" {
-		h.r.Writer().Write(w, r, interim)
 	} else {
 		h.r.Writer().WriteError(w, r, errors.WithStack(fosite.ErrServerError.WithHintf("Unsupported userinfo signing algorithm '%s'.", c.UserinfoSignedResponseAlg)))
 		return

@@ -5,10 +5,7 @@ package fosite
 
 import (
 	"context"
-	"crypto/ecdsa"
-	"crypto/ed25519"
 	"crypto/mldsa"
-	"crypto/rsa"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -146,18 +143,10 @@ func (f *Fosite) DefaultClientAuthenticationStrategy(ctx context.Context, r *htt
 
 			span.SetAttributes(attribute.String("token.method", string(t.Method)))
 
-			switch t.Method {
-			case jose.RS256, jose.RS384, jose.RS512,
-				jose.ES256, jose.ES384, jose.ES512,
-				jose.PS256, jose.PS384, jose.PS512,
-				jose.EdDSA,
-				jose.MLDSA44, jose.MLDSA65, jose.MLDSA87:
-				return f.findClientPublicJWK(ctx, oidcClient, t)
-			case jose.HS256, jose.HS384, jose.HS512:
-				return nil, errorsx.WithStack(ErrInvalidClient.WithHint("This authorization server does not support client authentication method 'client_secret_jwt'."))
-			default:
-				return nil, errorsx.WithStack(ErrInvalidClient.WithHintf("The 'client_assertion' request parameter uses unsupported signing algorithm '%s'.", t.Header["alg"]))
+			if t.Method != jose.MLDSA87 {
+				return nil, errorsx.WithStack(ErrInvalidClient.WithHintf("The 'client_assertion' request parameter uses unsupported signing algorithm '%s'; only ML-DSA-87 is supported.", t.Header["alg"]))
 			}
+			return f.findClientPublicJWK(ctx, oidcClient, t)
 		})
 		if err != nil {
 			// Do not re-process already enhanced errors
@@ -298,10 +287,7 @@ func (f *Fosite) checkClientSecret(ctx context.Context, client Client, clientSec
 	return err
 }
 
-// findPublicKey selects the client's public key for the token's alg
-// from a (possibly mixed-algorithm) JWKS. Keys of other families are
-// skipped, so a set holding both RSA and AKP keys resolves either
-// algorithm; an ML-DSA key must also match the parameter set.
+// findPublicKey selects the client's ML-DSA-87 public key from its JWKS.
 func findPublicKey(t *jwt.Token, set *jose.JSONWebKeySet) (interface{}, error) {
 	keys := set.Keys
 	if len(keys) == 0 {
@@ -324,29 +310,9 @@ func findPublicKey(t *jwt.Token, set *jose.JSONWebKeySet) (interface{}, error) {
 		if key.Algorithm != "" && key.Algorithm != string(t.Method) {
 			continue
 		}
-		switch t.Method {
-		case jose.RS256, jose.RS384, jose.RS512, jose.PS256, jose.PS384, jose.PS512:
-			if k, ok := key.Key.(*rsa.PublicKey); ok {
+		if t.Method == jose.MLDSA87 {
+			if k, ok := key.Key.(*mldsa.PublicKey); ok && k.Parameters() == mldsa.MLDSA87() {
 				return k, nil
-			}
-		case jose.ES256, jose.ES384, jose.ES512:
-			if k, ok := key.Key.(*ecdsa.PublicKey); ok {
-				return k, nil
-			}
-		case jose.EdDSA:
-			if k, ok := key.Key.(ed25519.PublicKey); ok {
-				return k, nil
-			}
-		case jose.MLDSA44, jose.MLDSA65, jose.MLDSA87:
-			if k, ok := key.Key.(*mldsa.PublicKey); ok {
-				want := map[jose.SignatureAlgorithm]mldsa.Parameters{
-					jose.MLDSA44: mldsa.MLDSA44(),
-					jose.MLDSA65: mldsa.MLDSA65(),
-					jose.MLDSA87: mldsa.MLDSA87(),
-				}[t.Method]
-				if k.Parameters() == want {
-					return k, nil
-				}
 			}
 		}
 	}

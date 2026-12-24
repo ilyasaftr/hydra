@@ -41,7 +41,6 @@ var (
 	_ MinParameterEntropyProvider                     = (*Config)(nil)
 	_ SanitationAllowedProvider                       = (*Config)(nil)
 	_ EnforcePKCEForPublicClientsProvider             = (*Config)(nil)
-	_ EnablePKCEPlainChallengeMethodProvider          = (*Config)(nil)
 	_ EnforcePKCEProvider                             = (*Config)(nil)
 	_ GrantTypeJWTBearerCanSkipClientAuthProvider     = (*Config)(nil)
 	_ GrantTypeJWTBearerIDOptionalProvider            = (*Config)(nil)
@@ -121,9 +120,6 @@ type Config struct {
 	// DPoPEnabledSet records that DPoP.Enabled was set explicitly.
 	DPoPEnabledSet bool
 
-	// HashCost sets the cost of the password hashing cost. Defaults to 12.
-	HashCost int
-
 	// DisableRefreshTokenValidation sets the introspection endpoint to disable refresh token validation.
 	DisableRefreshTokenValidation bool
 
@@ -143,9 +139,6 @@ type Config struct {
 
 	// EnforcePKCEForPublicClients requires only public clients to use PKCE with the authorize code flow. Defaults to false.
 	EnforcePKCEForPublicClients bool
-
-	// EnablePKCEPlainChallengeMethod sets whether or not to allow the plain challenge method (S256 should be used whenever possible, plain is really discouraged). Defaults to false.
-	EnablePKCEPlainChallengeMethod bool
 
 	// AllowedPromptValues sets which OpenID Connect prompt values the server supports. Defaults to []string{"login", "none", "consent", "select_account"}.
 	AllowedPromptValues []string
@@ -314,7 +307,7 @@ func (c *Config) GetHTTPClient(ctx context.Context) *retryablehttp.Client {
 
 func (c *Config) GetSecretsHasher(ctx context.Context) Hasher {
 	if c.ClientSecretsHasher == nil {
-		c.ClientSecretsHasher = &BCrypt{Config: c}
+		c.ClientSecretsHasher = &PBKDF2Hasher{}
 	}
 	return c.ClientSecretsHasher
 }
@@ -366,11 +359,6 @@ func (c *Config) GetGrantTypeJWTBearerCanSkipClientAuth(ctx context.Context) boo
 // GetEnforcePKCE If set to true, public clients must use PKCE.
 func (c *Config) GetEnforcePKCE(ctx context.Context) bool {
 	return c.EnforcePKCE
-}
-
-// GetEnablePKCEPlainChallengeMethod returns whether or not to allow the plain challenge method (S256 should be used whenever possible, plain is really discouraged).
-func (c *Config) GetEnablePKCEPlainChallengeMethod(ctx context.Context) bool {
-	return c.EnablePKCEPlainChallengeMethod
 }
 
 // GetEnforcePKCEForPublicClients returns the value of EnforcePKCEForPublicClients.
@@ -464,14 +452,6 @@ func (c *Config) GetDeviceAndUserCodeLifespan(_ context.Context) time.Duration {
 		return defaultDeviceAndUserCodeLifespan
 	}
 	return c.DeviceAndUserCodeLifespan
-}
-
-// GetBCryptCost returns the bcrypt cost factor. Defaults to 12.
-func (c *Config) GetBCryptCost(_ context.Context) int {
-	if c.HashCost == 0 {
-		return DefaultBCryptWorkFactor
-	}
-	return c.HashCost
 }
 
 // GetJWKSFetcherStrategy returns the JWKSFetcherStrategy.

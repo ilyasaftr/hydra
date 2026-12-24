@@ -4,12 +4,9 @@
 package openid
 
 import (
-	"bytes"
 	"context"
-	"crypto/sha256"
 	"crypto/sha512"
 	"encoding/base64"
-	"strconv"
 	"time"
 
 	"github.com/ory/hydra/v2/fosite"
@@ -32,16 +29,8 @@ func (i *IDTokenHandleHelper) GetAccessTokenHash(ctx context.Context, requester 
 		return val
 	}
 
-	buffer := bytes.NewBufferString(token)
-	hash := sha256.New()
-	// sha256.digest.Write() always returns nil for err, the panic should never happen
-	_, err := hash.Write(buffer.Bytes())
-	if err != nil {
-		panic(err)
-	}
-	hashBuf := bytes.NewBuffer(hash.Sum([]byte{}))
-
-	return base64.RawURLEncoding.EncodeToString(hashBuf.Bytes()[:hashBuf.Len()/2])
+	sum := sha512.Sum512([]byte(token))
+	return base64.RawURLEncoding.EncodeToString(sum[:len(sum)/2])
 }
 
 func (i *IDTokenHandleHelper) generateIDToken(ctx context.Context, lifespan time.Duration, fosr fosite.Requester) (token string, err error) {
@@ -73,25 +62,11 @@ func (i *IDTokenHandleHelper) IssueExplicitIDToken(ctx context.Context, lifespan
 }
 
 // ComputeHash computes the hash using the alg defined in the id_token header
+// ComputeHash computes at_hash/c_hash: base64url of the left half
+// of the SHA-512 hash of the token (the ID-token signing algorithm
+// is ML-DSA-87, which has no associated hash, so the profile pins
+// SHA-512).
 func (i *IDTokenHandleHelper) ComputeHash(ctx context.Context, sess Session, token string) (string, error) {
-	var err error
-	hash := sha256.New()
-	if alg, ok := sess.IDTokenHeaders().Get("alg").(string); ok && len(alg) > 2 {
-		if hashSize, err := strconv.Atoi(alg[2:]); err == nil {
-			if hashSize == 384 {
-				hash = sha512.New384()
-			} else if hashSize == 512 {
-				hash = sha512.New()
-			}
-		}
-	}
-
-	buffer := bytes.NewBufferString(token)
-	_, err = hash.Write(buffer.Bytes())
-	if err != nil {
-		return "", err
-	}
-	hashBuf := bytes.NewBuffer(hash.Sum([]byte{}))
-
-	return base64.RawURLEncoding.EncodeToString(hashBuf.Bytes()[:hashBuf.Len()/2]), nil
+	sum := sha512.Sum512([]byte(token))
+	return base64.RawURLEncoding.EncodeToString(sum[:len(sum)/2]), nil
 }

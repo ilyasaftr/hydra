@@ -42,6 +42,7 @@ type OidcConfiguration struct {
 	DeviceAuthorizationEndpoint string `json:"device_authorization_endpoint"`
 	// DPoP Signing Algorithms Supported  JSON array containing a list of the JWS signing algorithms (alg values) supported by this authorization server for DPoP proofs (RFC 9449). Clients may bind an authorization code or device code to a DPoP key by sending the dpop_jkt authorization request parameter; clients listed in the dpop_required_clients configuration must do so. Only ML-DSA-44 proofs are accepted (oauth2.dpop.allowed_algorithms).
 	DpopSigningAlgValuesSupported []string `json:"dpop_signing_alg_values_supported,omitempty"`
+	DpopJktMethodsSupported       []string `json:"dpop_jkt_methods_supported,omitempty"`
 	// OpenID Connect End-Session Endpoint  URL at the OP to which an RP can perform a redirect to request that the End-User be logged out at the OP.
 	EndSessionEndpoint *string `json:"end_session_endpoint,omitempty"`
 	// OpenID Connect Front-Channel Logout Session Required  Boolean value specifying whether the OP can pass iss (issuer) and sid (session ID) query parameters to identify the RP session with the OP when the frontchannel_logout_uri is used. If supported, the sid Claim is also included in ID Tokens issued by the OP.
@@ -1130,6 +1131,9 @@ func (o OidcConfiguration) ToMap() (map[string]interface{}, error) {
 	toSerialize["device_authorization_endpoint"] = o.DeviceAuthorizationEndpoint
 	if !IsNil(o.DpopSigningAlgValuesSupported) {
 		toSerialize["dpop_signing_alg_values_supported"] = o.DpopSigningAlgValuesSupported
+	}
+	if !IsNil(o.DpopJktMethodsSupported) {
+		toSerialize["dpop_jkt_methods_supported"] = o.DpopJktMethodsSupported
 	}
 	if !IsNil(o.EndSessionEndpoint) {
 		toSerialize["end_session_endpoint"] = o.EndSessionEndpoint

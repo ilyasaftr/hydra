@@ -4,6 +4,7 @@
 package jwk
 
 import (
+	"crypto/mldsa"
 	"encoding/json"
 	"net/http"
 	"net/url"
@@ -73,6 +74,27 @@ func keySetWithSetName(setName string, keys *jose.JSONWebKeySet) (any, error) {
 	}{Keys: out}, nil
 }
 
+// validateImportedKey rejects anything that is not an ML-DSA-87 AKP
+// key: classical and middle-tier keys are never stored for signing.
+func validateImportedKey(key *jose.JSONWebKey) error {
+	if key.Algorithm != string(jose.MLDSA87) {
+		return herodot.ErrBadRequest().WithReasonf("unknown algorithm %s for signing key; only ML-DSA-87 is supported", key.Algorithm)
+	}
+	switch k := key.Key.(type) {
+	case *mldsa.PrivateKey:
+		if k.PublicKey().Parameters() != mldsa.MLDSA87() {
+			return herodot.ErrBadRequest().WithReason("signing key is not ML-DSA-87")
+		}
+	case *mldsa.PublicKey:
+		if k.Parameters() != mldsa.MLDSA87() {
+			return herodot.ErrBadRequest().WithReason("signing key is not ML-DSA-87")
+		}
+	default:
+		return herodot.ErrBadRequest().WithReasonf("unsupported signing key type %T; only ML-DSA-87 AKP keys are supported", key.Key)
+	}
+	return nil
+}
+
 func NewHandler(r InternalRegistry) *Handler {
 	return &Handler{r: r}
 }
@@ -130,7 +152,7 @@ func (h *Handler) discoverJsonWebKeys(w http.ResponseWriter, r *http.Request) {
 		eg.Go(func() error {
 			k, err := h.r.KeyManager().GetKeySet(ctx, set)
 			if errors.Is(err, x.ErrNotFound) {
-				k, err = getOrGenerateKeySet(ctx, h.r, set, "", string(jose.RS256), "sig")
+				k, err = getOrGenerateKeySet(ctx, h.r, set, "", string(jose.MLDSA87), "sig")
 			}
 			if err != nil {
 				return err
@@ -281,7 +303,7 @@ type _ struct {
 type createJsonWebKeySetBody struct {
 	// JSON Web Key Algorithm
 	//
-	// The algorithm to be used for creating the key. Supports `RS256`, `RS512`, `ES256`, `ES512`, `EdDSA`, `ML-DSA-44`, `ML-DSA-65`, `ML-DSA-87`, `HS512`, and `HS256`.
+	// The algorithm to be used for creating the key. Supports `ML-DSA-87` only.
 	//
 	// required: true
 	Algorithm string `json:"alg"`
@@ -307,7 +329,7 @@ type createJsonWebKeySetBody struct {
 //
 // # Create JSON Web Key
 //
-// This endpoint is capable of generating JSON Web Key Sets for you. There are different strategies available, such as symmetric cryptographic keys (HS256, HS512) and asymmetric cryptographic keys (RS256, ECDSA). If the specified JSON Web Key Set does not exist, it will be created.
+// This endpoint is capable of generating JSON Web Key Sets for you. Only ML-DSA-87 signing keys are generated. If the specified JSON Web Key Set does not exist, it will be created.
 //
 // If the set already exists, the newly generated key is added to it and all existing keys are kept. This allows you to rotate keys: tokens signed with an older key in the set remain verifiable. Exception: when Ory Hydra is configured to use a Hardware Security Module (HSM), generating a key replaces the set, which then contains only the new key. To replace a set and all of its keys instead, use the `setJsonWebKeySet` operation (`PUT /admin/keys/{set}`).
 //
@@ -391,6 +413,13 @@ func (h *Handler) setJsonWebKeySet(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	for i := range keySet.Keys {
+		if err := validateImportedKey(&keySet.Keys[i]); err != nil {
+			h.r.Writer().WriteError(w, r, errors.WithStack(err))
+			return
+		}
+	}
+
 	if err := h.r.KeyManager().UpdateKeySet(r.Context(), set, &keySet); err != nil {
 		h.r.Writer().WriteError(w, r, err)
 		return
@@ -452,6 +481,11 @@ func (h *Handler) adminUpdateJsonWebKey(w http.ResponseWriter, r *http.Request) 
 
 	if err := json.NewDecoder(r.Body).Decode(&key); err != nil {
 		h.r.Writer().WriteError(w, r, errors.WithStack(herodot.ErrBadRequest().WithReasonf("Unable to decode the request body: %s", err)))
+		return
+	}
+
+	if err := validateImportedKey(&key); err != nil {
+		h.r.Writer().WriteError(w, r, errors.WithStack(err))
 		return
 	}
 

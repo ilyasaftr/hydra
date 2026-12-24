@@ -33,8 +33,7 @@ func TestAEAD(t *testing.T) {
 		name string
 		new  func(aead.Dependencies) aead.Cipher
 	}{
-		{"AES-GCM", func(d aead.Dependencies) aead.Cipher { return aead.NewAESGCM(d) }},
-		{"XChaChaPoly", func(d aead.Dependencies) aead.Cipher { return aead.NewXChaCha20Poly1305(d) }},
+		{"AES-256-GCM", func(d aead.Dependencies) aead.Cipher { return aead.NewAESGCM(d) }},
 	} {
 		tc := tc
 

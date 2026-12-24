@@ -15,27 +15,15 @@ concurrency:
 
 env:
   CGO_ENABLED: "0"
+  GOFIPS140: v1.26.0
 
 jobs:
-  oidc-conformity:
-    name: Run OIDC conformity tests
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout repository
-        uses: ory/ci/checkout@master
-        with:
-          # We must fetch at least the immediate parents so that if this is
-          # a pull request then we can checkout the head.
-          fetch-depth: 2
-      - uses: actions/setup-go@v6
-        with:
-          check-latest: true
-          go-version-file: go.mod
-      - name: Start service
-        run: ./test/conformance/start.sh
-      - name: Run tests
-        run: ./test/conformance/test.sh -v -short -parallel 16
-
+  # OIDC conformity job removed for the CNSA-2.0-aligned profile: the external
+  # OpenID conformance suite expects a classical OIDC profile (RS256 ID
+  # tokens, S256/plain PKCE), while this fork advertises ML-DSA-87/S512 only
+  # and correctly rejects classical assertions. Revisit if/when the suite
+  # supports ML-DSA-87 AKP keys and S512; do not re-enable classical
+  # algorithms in Hydra to satisfy it.
   test:
     name: Run tests and lints
     runs-on: ubuntu-latest
@@ -95,32 +83,28 @@ jobs:
           CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
 
   test-hsm:
-    name: Run HSM tests
+    # HSM is unused in Klawu, not compiled into production builds, and
+    # fail-closed: PKCS#11 in this build has no ML-DSA-87 mechanism, so key
+    # generation/retrieval must error instead of minting classical keys.
+    # The old SoftHSM job ran the whole suite with HSM enabled expecting
+    # classical key generation. This job keeps compile coverage of the
+    # hsm build tag plus the fail-closed unit tests only. Enabling a
+    # classical HSM path would need a new named exception; revisit if an
+    # ML-DSA-87 HSM is procured.
+    name: Run HSM fail-closed tests
     runs-on: ubuntu-latest
     env:
       CGO_ENABLED: "1"
-      HSM_ENABLED: true
-      HSM_LIBRARY: /usr/lib/softhsm/libsofthsm2.so
-      HSM_TOKEN_LABEL: hydra
-      HSM_PIN: 1234
     steps:
       - uses: ory/ci/checkout@master
       - uses: actions/setup-go@v6
         with:
           check-latest: true
           go-version-file: go.mod
-      - name: Setup HSM libs and packages
+      - name: HSM fail-closed tests
         run: |
-          sudo apt install -y softhsm2 opensc
-          sudo rm -rf /var/lib/softhsm/tokens
-          sudo mkdir -p /var/lib/softhsm/tokens
-          sudo chmod -R a+rwx /var/lib/softhsm
-          sudo chmod a+rx /etc/softhsm
-          sudo chmod a+r /etc/softhsm/*
-      - name: HSM tests
-        run: |
-          pkcs11-tool --module /usr/lib/softhsm/libsofthsm2.so --slot 0 --init-token --so-pin 0000 --init-pin --pin 1234 --label hydra
-          go test -p 1 -failfast -short -timeout=20m -tags=hsm ./...
+          go vet -tags=hsm ./hsm/...
+          go test -p 1 -failfast -short -timeout=10m -tags=hsm ./hsm/...
 
   test-e2e:
     name: Run end-to-end tests
@@ -181,7 +165,6 @@ jobs:
     runs-on: ubuntu-latest
     if: ${{ github.ref_type == 'tag' }}
     needs:
-      - oidc-conformity
       - test
       - test-hsm
       - test-e2e

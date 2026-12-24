@@ -112,14 +112,15 @@ type DeviceDPoPRequiredClientsProvider interface {
 	GetDeviceDPoPRequiredClients(ctx context.Context) []string
 }
 
-// DPoPConfig mirrors the oauth2.dpop.* configuration block. The shape
-// (keys, alg spellings, 8 KiB proof cap) follows upstream Ory so a
-// later rebase deletes this instead of translating it. Two Klawu
-// divergences are deliberate and documented in the config schema:
-// Enabled defaults to true (the fork's dpop_required_clients binding
-// is always-on; upstream defaults to false), and the only accepted
-// algorithm is ML-DSA-44 (pure post-quantum, ES256 dropped in the dev
-// phase; ML-DSA-65/87 proofs exceed the header cap).
+// SigningAlgorithm is the only JWS algorithm this build signs or
+// verifies on Klawu-controlled surfaces (CNSA-2.0-aligned profile:
+// ML-DSA-87 pure, no classical or middle parameter-set fallback).
+const SigningAlgorithm = "ML-DSA-87"
+
+// DPoPConfig mirrors the oauth2.dpop.* configuration block. Enabled
+// defaults to true (the fork's dpop_required_clients binding is
+// always-on; upstream defaults to false), and the only accepted
+// algorithm is ML-DSA-87.
 type DPoPConfig struct {
 	Enabled           bool
 	AllowedAlgorithms []string
@@ -145,7 +146,7 @@ type DPoPConfig struct {
 func DefaultDPoPConfig() DPoPConfig {
 	return DPoPConfig{
 		Enabled:           true,
-		AllowedAlgorithms: []string{"ML-DSA-44"},
+		AllowedAlgorithms: []string{SigningAlgorithm},
 		ProofMaxAge:       60 * time.Second,
 		ProofMaxSkew:      5 * time.Second,
 		ReplayProtection:  "jti",
@@ -159,43 +160,27 @@ type DPoPConfigProvider interface {
 	GetDPoPConfig(ctx context.Context) DPoPConfig
 }
 
-// IDTokenSigningConfig is the external relying-party readiness gate
-// for ID-token signing algorithms (oauth2.id_token_signing.*).
-//
-// A client only receives an ID token signed with an algorithm it
-// advertised in its id_token_signed_response_alg client metadata
-// (OpenID Connect Dynamic Client Registration). Clients that
-// advertise nothing get DefaultAlgorithm, which is RS256 per the
-// registration spec, so a third-party RP whose JOSE library cannot
-// verify ML-DSA keeps working until it opts in. AllowedAlgorithms
-// is the operator allowlist: an algorithm removed from it is no
-// longer issued to any client, including clients that advertised
-// it, which is the crypto-agility flip once every RP is ready
-// (drop RS256) or if an algorithm must be retired in a hurry.
-// Issuance fails closed when the resolved algorithm is not
-// allowed or no signing key for it exists; it never silently
-// substitutes a different algorithm.
+// IDTokenSigningConfig is the operator gate for ID-token signing
+// (oauth2.id_token_signing.*). The CNSA-2.0-aligned profile signs
+// ID tokens, userinfo responses and back-channel logout tokens
+// with ML-DSA-87 only: a client advertising another algorithm, or
+// a configuration allowing/defaulting another algorithm, fails
+// closed at issuance instead of substituting an algorithm.
 type IDTokenSigningConfig struct {
 	AllowedAlgorithms []string
 	DefaultAlgorithm  string
 }
 
 // SigningAlgorithms lists every algorithm an ID-token signing key
-// can have, classical and post-quantum (ML-DSA, RFC 9964).
-var SigningAlgorithms = []string{
-	"RS256", "RS384", "RS512",
-	"PS256", "PS384", "PS512",
-	"ES256", "ES384", "ES512",
-	"EdDSA",
-	"ML-DSA-44", "ML-DSA-65", "ML-DSA-87",
-}
+// can have in this build: ML-DSA-87 only.
+var SigningAlgorithms = []string{SigningAlgorithm}
 
 // DefaultIDTokenSigningConfig returns the effective configuration
 // when no provider supplies one.
 func DefaultIDTokenSigningConfig() IDTokenSigningConfig {
 	return IDTokenSigningConfig{
 		AllowedAlgorithms: SigningAlgorithms,
-		DefaultAlgorithm:  "RS256",
+		DefaultAlgorithm:  SigningAlgorithm,
 	}
 }
 
@@ -206,34 +191,30 @@ type IDTokenSigningConfigProvider interface {
 	GetIDTokenSigningConfig(ctx context.Context) IDTokenSigningConfig
 }
 
-// ResolveIDTokenSigningAlgorithm applies the readiness gate: the
-// client's advertised algorithm wins, the configured default
-// applies when the client advertised nothing, and the result must
-// be on the operator allowlist.
+// ResolveIDTokenSigningAlgorithm resolves the signing algorithm
+// fail-closed: the client's advertised algorithm wins, the
+// configured default applies when the client advertised nothing,
+// and the result must be ML-DSA-87 and on the operator allowlist.
 func ResolveIDTokenSigningAlgorithm(clientAlgorithm string, cfg IDTokenSigningConfig) (string, error) {
 	alg := clientAlgorithm
 	if alg == "" {
 		alg = cfg.DefaultAlgorithm
 	}
 	if alg == "" {
-		alg = "RS256"
+		alg = SigningAlgorithm
 	}
 	allowed := cfg.AllowedAlgorithms
 	if len(allowed) == 0 {
 		allowed = SigningAlgorithms
 	}
-	for _, candidate := range allowed {
-		if candidate == alg {
-			return alg, nil
+	if alg == SigningAlgorithm {
+		for _, candidate := range allowed {
+			if candidate == alg {
+				return alg, nil
+			}
 		}
 	}
-	return "", ErrServerError.WithHintf("ID token signing algorithm %q is not allowed by oauth2.id_token_signing.allowed_algorithms; the client must advertise a supported algorithm in id_token_signed_response_alg.", alg)
-}
-
-// BCryptCostProvider returns the provider for configuring the BCrypt hash cost.
-type BCryptCostProvider interface {
-	// GetBCryptCost returns the BCrypt  hash cost.
-	GetBCryptCost(ctx context.Context) int
+	return "", ErrServerError.WithHintf("ID token signing algorithm %q is not allowed; only %s is supported (oauth2.id_token_signing.allowed_algorithms).", alg, SigningAlgorithm)
 }
 
 // AllowedPromptValuesProvider returns the provider for configuring the allowed prompt values.
@@ -296,12 +277,6 @@ type EnforcePKCEProvider interface {
 type EnforcePKCEForPublicClientsProvider interface {
 	// GetEnforcePKCEForPublicClients returns the enforcement of PKCE for public clients.
 	GetEnforcePKCEForPublicClients(ctx context.Context) bool
-}
-
-// EnablePKCEPlainChallengeMethodProvider returns the provider for configuring the enable PKCE plain challenge method.
-type EnablePKCEPlainChallengeMethodProvider interface {
-	// GetEnablePKCEPlainChallengeMethod returns the enable PKCE plain challenge method.
-	GetEnablePKCEPlainChallengeMethod(ctx context.Context) bool
 }
 
 // GrantTypeJWTBearerCanSkipClientAuthProvider returns the provider for configuring the grant type JWT bearer can skip client auth.

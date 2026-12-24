@@ -5,6 +5,8 @@ package server_test
 
 import (
 	"bytes"
+	"crypto/rand"
+	"crypto/rsa"
 	"crypto/x509"
 	"encoding/base64"
 	"encoding/json"
@@ -26,7 +28,6 @@ import (
 	"github.com/ory/hydra/v2/cmd/server"
 	"github.com/ory/hydra/v2/driver"
 	"github.com/ory/hydra/v2/internal/testhelpers"
-	"github.com/ory/hydra/v2/jwk"
 )
 
 func TestGetOrCreateTLSCertificate(t *testing.T) {
@@ -132,8 +133,13 @@ func TestGetOrCreateTLSCertificateBase64(t *testing.T) {
 }
 
 func TestCreateSelfSignedCertificate(t *testing.T) {
-	keys, err := jwk.GenerateJWK(jose.RS256, uuid.Must(uuid.NewV4()).String(), "sig")
+	// Edge TLS certificates use RSA under the browser-compatibility
+	// exception; they never sign tokens.
+	rsaKey, err := rsa.GenerateKey(rand.Reader, 2048)
 	require.NoError(t, err)
+	keys := &jose.JSONWebKeySet{Keys: []jose.JSONWebKey{{
+		Key: rsaKey, KeyID: uuid.Must(uuid.NewV4()).String(), Algorithm: "RS256", Use: "sig",
+	}}}
 
 	private := keys.Keys[0]
 	cert, err := tlsx.CreateSelfSignedCertificate(private.Key)

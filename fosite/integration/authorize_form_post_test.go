@@ -44,8 +44,8 @@ func TestAuthorizeFormPostResponseMode(t *testing.T) {
 			Headers: &jwt.Headers{},
 		},
 	}
-	config := &fosite.Config{ResponseModeHandlerExtension: &decoratedFormPostResponse{}, GlobalSecret: []byte("some-secret-thats-random-some-secret-thats-random-")}
-	f := compose.ComposeAllEnabled(config, fositeStore, gen.MustRSAKey())
+	config := &fosite.Config{ResponseModeHandlerExtension: &decoratedFormPostResponse{}, GlobalSecret: []byte("some-secret-thats-random-some-secret-thats-random-some-secret-0123456789")}
+	f := compose.ComposeAllEnabled(config, fositeStore, gen.MustMLDSA87Key())
 	ts := mockServer(t, f, session)
 	defer ts.Close()
 

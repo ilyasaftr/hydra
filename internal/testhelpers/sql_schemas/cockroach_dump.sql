@@ -1,4 +1,4 @@
--- migrations hash: e094d23a917361afa901b95e7fb884580e802db0880dd8ad6f3b092ac92378caf2fe5301881405c12dead17dcafcb3d7c592106654a465b2bb3494153d1eee98
+-- migrations hash: 30dcb65c7af540e392b6e1188fa4b8284fc756646e0f7c597dcee4eb0a40269ac32a741dafdd3bd81309b9c4728008ea4d805295bda78a3dea275bb007014091
 
 CREATE TABLE public.schema_migration (
 	version VARCHAR(48) NOT NULL,
@@ -297,7 +297,7 @@ CREATE TABLE public.hydra_oauth2_pkce (
 	INDEX hydra_oauth2_pkce_challenge_id_idx (challenge_id ASC)
 );
 CREATE TABLE public.hydra_oauth2_jti_blacklist (
-	signature VARCHAR(64) NOT NULL,
+	signature VARCHAR(128) NOT NULL,
 	expires_at TIMESTAMP NOT NULL DEFAULT now():::TIMESTAMP,
 	nid UUID NOT NULL,
 	CONSTRAINT hydra_oauth2_jti_blacklist_pkey PRIMARY KEY (signature ASC, nid ASC),

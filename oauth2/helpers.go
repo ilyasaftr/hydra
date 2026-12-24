@@ -5,7 +5,7 @@ package oauth2
 
 import (
 	"context"
-	"crypto/sha256"
+	"crypto/sha512"
 	"fmt"
 	"time"
 
@@ -16,7 +16,7 @@ import (
 )
 
 func signatureFromJTI(jti string) string {
-	return fmt.Sprintf("%x", sha256.Sum256([]byte(jti)))
+	return fmt.Sprintf("%x", sha512.Sum512([]byte(jti)))
 }
 
 type BlacklistedJTI struct {

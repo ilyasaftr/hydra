@@ -1,4 +1,4 @@
--- migrations hash: e094d23a917361afa901b95e7fb884580e802db0880dd8ad6f3b092ac92378caf2fe5301881405c12dead17dcafcb3d7c592106654a465b2bb3494153d1eee98
+-- migrations hash: 30dcb65c7af540e392b6e1188fa4b8284fc756646e0f7c597dcee4eb0a40269ac32a741dafdd3bd81309b9c4728008ea4d805295bda78a3dea275bb007014091
 
 
 /*!40101 SET @OLD_CHARACTER_SET_CLIENT=@@CHARACTER_SET_CLIENT */;
@@ -285,7 +285,7 @@ DROP TABLE IF EXISTS `hydra_oauth2_jti_blacklist`;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
 /*!50503 SET character_set_client = utf8mb4 */;
 CREATE TABLE `hydra_oauth2_jti_blacklist` (
-  `signature` varchar(64) NOT NULL,
+  `signature` varchar(128) NOT NULL,
   `expires_at` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP,
   `nid` char(36) NOT NULL,
   PRIMARY KEY (`signature`,`nid`),

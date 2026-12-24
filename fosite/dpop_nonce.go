@@ -6,7 +6,7 @@ package fosite
 import (
 	"context"
 	"crypto/hmac"
-	"crypto/sha256"
+	"crypto/sha512"
 	"encoding/base64"
 	"errors"
 	"net/http"
@@ -20,7 +20,7 @@ import (
 // endpoint, used when oauth2.dpop.replay_protection is "nonce".
 //
 // A nonce is stateless and reusable: it carries its issue time and an
-// HMAC-SHA256 over the issue time and the token endpoint URL, keyed
+// HMAC-SHA-512 over the issue time and the token endpoint URL, keyed
 // by a key derived from the system secret. Any replica that shares
 // the system secret can verify it, no store is involved, and parallel
 // requests from one client may all present the same nonce until it
@@ -47,9 +47,9 @@ const (
 	// to issuer + this path, never to the request Host header.
 	DPoPTokenEndpointPath = "/oauth2/token"
 
-	dpopNonceVersion  = "v1"
-	dpopNonceKeyLabel = "klawu-hydra-dpop-nonce-key-v1"
-	dpopNonceLabel    = "klawu-hydra-dpop-nonce-v1"
+	dpopNonceVersion  = "v2"
+	dpopNonceKeyLabel = "klawu-hydra-dpop-nonce-key-v2"
+	dpopNonceLabel    = "klawu-hydra-dpop-nonce-v2"
 )
 
 // MintDPoPNonce issues a nonce for htu at time now, keyed from secret
@@ -78,7 +78,7 @@ func VerifyDPoPNonce(secrets [][]byte, nonce, htu string, now time.Time, lifetim
 		return false
 	}
 	presented, err := base64.RawURLEncoding.DecodeString(parts[2])
-	if err != nil || len(presented) != sha256.Size ||
+	if err != nil || len(presented) != sha512.Size ||
 		base64.RawURLEncoding.EncodeToString(presented) != parts[2] {
 		return false
 	}
@@ -94,9 +94,9 @@ func VerifyDPoPNonce(secrets [][]byte, nonce, htu string, now time.Time, lifetim
 }
 
 func dpopNonceMAC(secret []byte, htu, issued string) []byte {
-	keyMAC := hmac.New(sha256.New, secret)
+	keyMAC := hmac.New(sha512.New, secret)
 	keyMAC.Write([]byte(dpopNonceKeyLabel))
-	mac := hmac.New(sha256.New, keyMAC.Sum(nil))
+	mac := hmac.New(sha512.New, keyMAC.Sum(nil))
 	mac.Write([]byte(dpopNonceLabel))
 	mac.Write([]byte{0})
 	mac.Write([]byte(htu))

@@ -14,40 +14,43 @@ import (
 
 func TestResolveIDTokenSigningAlgorithm(t *testing.T) {
 	cfg := fosite.IDTokenSigningConfig{
-		AllowedAlgorithms: []string{"RS256", "ML-DSA-44"},
-		DefaultAlgorithm:  "RS256",
+		AllowedAlgorithms: []string{"ML-DSA-87"},
+		DefaultAlgorithm:  "ML-DSA-87",
 	}
 
-	t.Run("advertised post-quantum algorithm wins", func(t *testing.T) {
-		alg, err := fosite.ResolveIDTokenSigningAlgorithm("ML-DSA-44", cfg)
+	t.Run("advertised ML-DSA-87 wins", func(t *testing.T) {
+		alg, err := fosite.ResolveIDTokenSigningAlgorithm("ML-DSA-87", cfg)
 		require.NoError(t, err)
-		assert.Equal(t, "ML-DSA-44", alg)
+		assert.Equal(t, "ML-DSA-87", alg)
 	})
 
-	t.Run("nothing advertised gets the default, not ML-DSA", func(t *testing.T) {
+	t.Run("nothing advertised gets ML-DSA-87", func(t *testing.T) {
 		alg, err := fosite.ResolveIDTokenSigningAlgorithm("", cfg)
 		require.NoError(t, err)
-		assert.Equal(t, "RS256", alg)
+		assert.Equal(t, "ML-DSA-87", alg)
 	})
 
-	t.Run("advertised algorithm outside allowlist fails closed", func(t *testing.T) {
-		_, err := fosite.ResolveIDTokenSigningAlgorithm("ES256", cfg)
-		require.Error(t, err)
-		assert.Contains(t, fosite.ErrorToRFC6749Error(err).HintField, "not allowed")
-	})
+	// ML-DSA-44/65 and classical algorithms are middle tier / not
+	// standard-fallback for ID tokens Klawu signs: all fail closed.
+	for _, advertised := range []string{"ML-DSA-44", "ML-DSA-65", "ES256", "RS256", "none"} {
+		t.Run("advertised "+advertised+" fails closed", func(t *testing.T) {
+			_, err := fosite.ResolveIDTokenSigningAlgorithm(advertised, cfg)
+			require.Error(t, err)
+		})
+	}
 
-	t.Run("retired default fails closed", func(t *testing.T) {
-		retired := fosite.IDTokenSigningConfig{
+	t.Run("config allowing ML-DSA-44 fails closed", func(t *testing.T) {
+		bad := fosite.IDTokenSigningConfig{
 			AllowedAlgorithms: []string{"ML-DSA-44"},
-			DefaultAlgorithm:  "RS256",
+			DefaultAlgorithm:  "ML-DSA-44",
 		}
-		_, err := fosite.ResolveIDTokenSigningAlgorithm("", retired)
+		_, err := fosite.ResolveIDTokenSigningAlgorithm("ML-DSA-44", bad)
 		require.Error(t, err)
 	})
 
-	t.Run("empty config defaults to RS256", func(t *testing.T) {
+	t.Run("empty config defaults to ML-DSA-87", func(t *testing.T) {
 		alg, err := fosite.ResolveIDTokenSigningAlgorithm("", fosite.IDTokenSigningConfig{})
 		require.NoError(t, err)
-		assert.Equal(t, "RS256", alg)
+		assert.Equal(t, "ML-DSA-87", alg)
 	})
 }

@@ -47,25 +47,15 @@ func NewDefaultJWTSigner(r InternalRegistry, setID string) *DefaultJWTSigner {
 }
 
 func (j *DefaultJWTSigner) getKeys(ctx context.Context) (private *jose.JSONWebKey, err error) {
-	// A fresh signing set still auto-generates RS256, matching the
-	// upstream key-creation default: relying parties that cannot
-	// verify ML-DSA yet keep working until an operator rotates the
-	// set by creating an ML-DSA-44 key in it (POST /admin/keys/{set}
-	// with alg ML-DSA-44, or hydra create jwk --alg ML-DSA-44). The
-	// newest private key signs (created_at DESC), and the old key
-	// stays in the JWKS for verification until it is deleted.
-	//
-	// When the context pins a signing algorithm (the ID-token
-	// relying-party readiness gate, userinfo, back-channel
-	// logout), the newest private key with that algorithm signs
-	// instead: rotation within an algorithm is still
-	// newest-signs, and a set with no key for the pinned
-	// algorithm fails closed rather than silently signing with a
-	// different algorithm the relying party may not verify.
+	// A fresh signing set auto-generates an ML-DSA-87 key; the
+	// newest private key signs. When the context pins a signing
+	// algorithm (ID token, userinfo, back-channel logout), the
+	// newest private key with that algorithm signs instead and a
+	// set with no such key fails closed.
 	if alg := jwt.SigningAlgorithmFromContext(ctx); alg != "" {
 		private, err = j.getKeyForAlgorithm(ctx, alg)
 	} else {
-		private, err = GetOrGenerateKeys(ctx, j.r, j.setID, string(jose.RS256))
+		private, err = GetOrGenerateKeys(ctx, j.r, j.setID, string(jose.MLDSA87))
 	}
 	if err == nil {
 		return private, nil
@@ -114,20 +104,11 @@ func (j *DefaultJWTSigner) getPrivateKey(ctx context.Context) (any, error) {
 }
 
 // getKeyForAlgorithm returns the newest private key in the set
-// whose algorithm is alg. RS256 auto-generates when the set has no
-// RS256 key yet, whether the set is empty or holds only other
-// algorithms: RS256 is the fresh-install and OpenID Connect
-// registration default, and the unpinned path above already
-// auto-generates it, so a set seeded with (say) an ES256 key must
-// not make every unadvertised client fail with a 500. The gate
-// resolves and allowlists the algorithm before pinning it, so this
-// never resurrects RS256 where the operator removed it from
-// oauth2.id_token_signing.allowed_algorithms or set a different
-// default_algorithm. Any other algorithm must be provisioned by
-// the operator first, so a misconfigured allowlist cannot silently
-// mint post-quantum keys.
+// whose algorithm is alg. ML-DSA-87 auto-generates when the set
+// has no such key yet; any other algorithm fails closed because
+// only ML-DSA-87 is signed in this build.
 func (j *DefaultJWTSigner) getKeyForAlgorithm(ctx context.Context, alg string) (*jose.JSONWebKey, error) {
-	if alg == string(jose.RS256) {
+	if alg == string(jose.MLDSA87) {
 		return GetOrGenerateKeyForAlgorithm(ctx, j.r, j.setID, alg)
 	}
 	keys, err := j.r.KeyManager().GetKeySet(ctx, j.setID)
@@ -145,7 +126,7 @@ func (j *DefaultJWTSigner) getKeyForAlgorithm(ctx context.Context, alg string) (
 }
 
 func (j *DefaultJWTSigner) GetSigningAlgorithms(ctx context.Context) ([]string, error) {
-	// Ensure the set exists (fresh installs auto-generate RS256)
+	// Ensure the set exists (fresh installs auto-generate ML-DSA-87)
 	// so discovery never advertises an empty algorithm list.
 	if _, err := j.getKeys(ctx); err != nil {
 		return nil, err

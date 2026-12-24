@@ -5,8 +5,8 @@ package fosite
 
 import (
 	"context"
-	"crypto/rand"
-	"crypto/rsa"
+	"crypto/mldsa"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -17,14 +17,15 @@ import (
 	"github.com/pkg/errors"
 
 	"github.com/go-jose/go-jose/v4"
+	josejwt "github.com/go-jose/go-jose/v4/jwt"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/ory/hydra/v2/fosite/token/jwt"
 )
 
-func mustGenerateAssertion(t *testing.T, claims jwt.MapClaims, key *rsa.PrivateKey, kid string) string {
-	token := jwt.NewWithClaims(jose.RS256, claims)
+func mustGenerateAssertion(t *testing.T, claims jwt.MapClaims, key *mldsa.PrivateKey, kid string) string {
+	token := jwt.NewWithClaims(jose.MLDSA87, claims)
 	if kid != "" {
 		token.Header["kid"] = kid
 	}
@@ -34,30 +35,32 @@ func mustGenerateAssertion(t *testing.T, claims jwt.MapClaims, key *rsa.PrivateK
 }
 
 func mustGenerateHSAssertion(t *testing.T, claims jwt.MapClaims) string {
-	token := jwt.NewWithClaims(jose.HS256, claims)
-	tokenString, err := token.SignedString([]byte("aaaaaaaaaaaaaaabbbbbbbbbbbbbbbbbbbbbbbcccccccccccccccccccccddddddddddddddddddddddd"))
+	t.Helper()
+	signer, err := jose.NewSigner(jose.SigningKey{Algorithm: jose.HS256, Key: []byte("aaaaaaaaaaaaaaabbbbbbbbbbbbbbbbbbbbbbbcccccccccccccccccccccddddddddddddddddddddddd")}, nil)
 	require.NoError(t, err)
-	return tokenString
+	raw, err := josejwt.Signed(signer).Claims(map[string]interface{}(claims)).Serialize()
+	require.NoError(t, err)
+	return raw
 }
 
 func mustGenerateNoneAssertion(t *testing.T, claims jwt.MapClaims) string {
-	token := jwt.NewWithClaims(jwt.SigningMethodNone, claims)
-	tokenString, err := token.SignedString(jwt.UnsafeAllowNoneSignatureType)
+	t.Helper()
+	header := base64.RawURLEncoding.EncodeToString([]byte(`{"alg":"none","typ":"JWT"}`))
+	payload, err := json.Marshal(claims)
 	require.NoError(t, err)
-	return tokenString
+	return header + "." + base64.RawURLEncoding.EncodeToString(payload) + "."
 }
 
 func TestAuthorizeRequestParametersFromOpenIDConnectRequest(t *testing.T) {
-	key, err := rsa.GenerateKey(rand.Reader, 1024)
-	if err != nil {
-		panic(err)
-	}
+	key, err := mldsa.GenerateKey(mldsa.MLDSA87())
+	require.NoError(t, err)
 	jwks := &jose.JSONWebKeySet{
 		Keys: []jose.JSONWebKey{
 			{
-				KeyID: "kid-foo",
-				Use:   "sig",
-				Key:   &key.PublicKey,
+				KeyID:     "kid-foo",
+				Use:       "sig",
+				Key:       key.PublicKey(),
+				Algorithm: "ML-DSA-87",
 			},
 		},
 	}
@@ -122,70 +125,70 @@ func TestAuthorizeRequestParametersFromOpenIDConnectRequest(t *testing.T) {
 		{
 			d:          "should fail because token invalid an no key set",
 			form:       url.Values{"scope": {"openid"}, "request_uri": {"foo"}},
-			client:     &DefaultOpenIDConnectClient{RequestObjectSigningAlgorithm: "RS256"},
+			client:     &DefaultOpenIDConnectClient{RequestObjectSigningAlgorithm: "ML-DSA-87"},
 			expectErr:  ErrInvalidRequest,
 			expectForm: url.Values{"scope": {"openid"}},
 		},
 		{
 			d:          "should fail because token invalid",
 			form:       url.Values{"scope": {"openid"}, "request": {"foo"}},
-			client:     &DefaultOpenIDConnectClient{JSONWebKeys: jwks, RequestObjectSigningAlgorithm: "RS256"},
+			client:     &DefaultOpenIDConnectClient{JSONWebKeys: jwks, RequestObjectSigningAlgorithm: "ML-DSA-87"},
 			expectErr:  ErrInvalidRequestObject,
 			expectForm: url.Values{"scope": {"openid"}},
 		},
 		{
 			d:               "should fail because kid does not exist",
 			form:            url.Values{"scope": {"openid"}, "request": {mustGenerateAssertion(t, jwt.MapClaims{}, key, "does-not-exists")}},
-			client:          &DefaultOpenIDConnectClient{JSONWebKeys: jwks, RequestObjectSigningAlgorithm: "RS256"},
+			client:          &DefaultOpenIDConnectClient{JSONWebKeys: jwks, RequestObjectSigningAlgorithm: "ML-DSA-87"},
 			expectErr:       ErrInvalidRequestObject,
 			expectErrReason: "Unable to retrieve signing key from OAuth 2.0 Client. The JSON Web Token uses signing key with kid 'does-not-exists', which could not be found.",
 			expectForm:      url.Values{"scope": {"openid"}},
 		},
 		{
-			d:               "should fail because not RS256 token",
+			d:               "should fail because not ML-DSA-87 token",
 			form:            url.Values{"scope": {"openid"}, "request": {mustGenerateHSAssertion(t, jwt.MapClaims{})}},
-			client:          &DefaultOpenIDConnectClient{JSONWebKeys: jwks, RequestObjectSigningAlgorithm: "RS256"},
+			client:          &DefaultOpenIDConnectClient{JSONWebKeys: jwks, RequestObjectSigningAlgorithm: "ML-DSA-87"},
 			expectErr:       ErrInvalidRequestObject,
-			expectErrReason: "The request object uses signing algorithm 'HS256', but the requested OAuth 2.0 Client enforces signing algorithm 'RS256'.",
+			expectErrReason: "Unable to verify the request object's signature.",
 			expectForm:      url.Values{"scope": {"openid"}},
 		},
 		{
 			d:      "should pass and set request parameters properly",
 			form:   url.Values{"scope": {"openid"}, "response_type": {"code"}, "response_mode": {"none"}, "request": {validRequestObject}},
-			client: &DefaultOpenIDConnectClient{JSONWebKeys: jwks, RequestObjectSigningAlgorithm: "RS256"},
+			client: &DefaultOpenIDConnectClient{JSONWebKeys: jwks, RequestObjectSigningAlgorithm: "ML-DSA-87"},
 			// The values from form are overwritten by the request object.
 			expectForm: url.Values{"response_type": {"token"}, "response_mode": {"post_form"}, "scope": {"foo openid"}, "request": {validRequestObject}, "foo": {"bar"}, "baz": {"baz"}},
 		},
 		{
 			d:          "should pass even if kid is unset",
 			form:       url.Values{"scope": {"openid"}, "request": {validRequestObjectWithoutKid}},
-			client:     &DefaultOpenIDConnectClient{JSONWebKeys: jwks, RequestObjectSigningAlgorithm: "RS256"},
+			client:     &DefaultOpenIDConnectClient{JSONWebKeys: jwks, RequestObjectSigningAlgorithm: "ML-DSA-87"},
 			expectForm: url.Values{"scope": {"foo openid"}, "request": {validRequestObjectWithoutKid}, "foo": {"bar"}, "baz": {"baz"}},
 		},
 		{
 			d:          "should fail because request uri is not whitelisted",
 			form:       url.Values{"scope": {"openid"}, "request_uri": {reqTS.URL}},
-			client:     &DefaultOpenIDConnectClient{JSONWebKeysURI: reqJWK.URL, RequestObjectSigningAlgorithm: "RS256"},
+			client:     &DefaultOpenIDConnectClient{JSONWebKeysURI: reqJWK.URL, RequestObjectSigningAlgorithm: "ML-DSA-87"},
 			expectForm: url.Values{"scope": {"foo openid"}, "request_uri": {reqTS.URL}, "foo": {"bar"}, "baz": {"baz"}},
 			expectErr:  ErrInvalidRequestURI,
 		},
 		{
 			d:          "should pass and set request_uri parameters properly and also fetch jwk from remote",
 			form:       url.Values{"scope": {"openid"}, "request_uri": {reqTS.URL}},
-			client:     &DefaultOpenIDConnectClient{JSONWebKeysURI: reqJWK.URL, RequestObjectSigningAlgorithm: "RS256", RequestURIs: []string{reqTS.URL}},
+			client:     &DefaultOpenIDConnectClient{JSONWebKeysURI: reqJWK.URL, RequestObjectSigningAlgorithm: "ML-DSA-87", RequestURIs: []string{reqTS.URL}},
 			expectForm: url.Values{"response_type": {"token"}, "response_mode": {"post_form"}, "scope": {"foo openid"}, "request_uri": {reqTS.URL}, "foo": {"bar"}, "baz": {"baz"}},
 		},
 		{
-			d:          "should pass when request object uses algorithm none",
-			form:       url.Values{"scope": {"openid"}, "request": {validNoneRequestObject}},
-			client:     &DefaultOpenIDConnectClient{JSONWebKeysURI: reqJWK.URL, RequestObjectSigningAlgorithm: "none"},
-			expectForm: url.Values{"state": {"some-state"}, "scope": {"foo openid"}, "request": {validNoneRequestObject}, "foo": {"bar"}, "baz": {"baz"}},
+			d:         "should fail when request object uses algorithm none",
+			form:      url.Values{"scope": {"openid"}, "request": {validNoneRequestObject}},
+			client:    &DefaultOpenIDConnectClient{JSONWebKeysURI: reqJWK.URL, RequestObjectSigningAlgorithm: "none"},
+			expectErr: ErrInvalidRequestObject,
 		},
 		{
-			d:          "should pass when request object uses algorithm none and the client did not explicitly allow any algorithm",
-			form:       url.Values{"scope": {"openid"}, "request": {validNoneRequestObject}},
-			client:     &DefaultOpenIDConnectClient{JSONWebKeysURI: reqJWK.URL},
-			expectForm: url.Values{"state": {"some-state"}, "scope": {"foo openid"}, "request": {validNoneRequestObject}, "foo": {"bar"}, "baz": {"baz"}},
+			d:         "should fail when request object uses algorithm none and the client did not explicitly allow any algorithm",
+			form:      url.Values{"scope": {"openid"}, "request": {validNoneRequestObject}},
+			client:    &DefaultOpenIDConnectClient{JSONWebKeysURI: reqJWK.URL},
+			expectErr: ErrInvalidRequestObject,
 		},
 	} {
 		t.Run(fmt.Sprintf("case=%d/description=%s", k, tc.d), func(t *testing.T) {

@@ -1,7 +1,7 @@
 // Copyright © 2025 Ory Corp
 // SPDX-License-Identifier: Apache-2.0
 
-// Package hmac is the default implementation for generating and validating challenges. It uses SHA-512/256 to
+// Package hmac is the default implementation for generating and validating challenges. It uses HMAC-SHA-512 (64-byte key, full tag) to
 // generate and validate challenges.
 
 package hmac
@@ -37,7 +37,7 @@ type HMACStrategy struct {
 
 const (
 	minimumEntropy      = 32
-	minimumSecretLength = 32
+	minimumSecretLength = 64
 )
 
 var b64 = base64.URLEncoding.WithPadding(base64.NoPadding)
@@ -54,10 +54,10 @@ func (c *HMACStrategy) Generate(ctx context.Context) (string, string, error) {
 	}
 
 	if len(globalSecret) < minimumSecretLength {
-		return "", "", errors.Errorf("secret for signing HMAC-SHA512/256 is expected to be 32 byte long, got %d byte", len(globalSecret))
+		return "", "", errors.Errorf("secret for signing HMAC-SHA-512 is expected to be at least 64 bytes long, got %d byte", len(globalSecret))
 	}
 
-	var signingKey [32]byte
+	var signingKey [64]byte
 	copy(signingKey[:], globalSecret)
 
 	entropy := c.Config.GetTokenEntropy(ctx)
@@ -105,7 +105,7 @@ func (c *HMACStrategy) Validate(ctx context.Context, token string) (err error) {
 	keys = append(keys, rotatedSecrets...)
 
 	if len(keys) == 0 {
-		return errors.New("a secret for signing HMAC-SHA512/256 is expected to be defined, but none were")
+		return errors.New("a secret for signing HMAC-SHA-512 is expected to be defined, but none were")
 	}
 
 	for _, key := range keys {
@@ -123,10 +123,10 @@ func (c *HMACStrategy) Validate(ctx context.Context, token string) (err error) {
 
 func (c *HMACStrategy) validate(ctx context.Context, secret []byte, token string) error {
 	if len(secret) < minimumSecretLength {
-		return errors.Errorf("secret for signing HMAC-SHA512/256 is expected to be 32 byte long, got %d byte", len(secret))
+		return errors.Errorf("secret for signing HMAC-SHA-512 is expected to be at least 64 bytes long, got %d byte", len(secret))
 	}
 
-	var signingKey [32]byte
+	var signingKey [64]byte
 	copy(signingKey[:], secret)
 
 	tokenKey, tokenSignature, ok := strings.Cut(token, ".")
@@ -167,7 +167,7 @@ func (*HMACStrategy) Signature(token string) string {
 
 // GenerateHMACForString returns an HMAC for a string
 func (c *HMACStrategy) GenerateHMACForString(ctx context.Context, text string) (string, error) {
-	var signingKey [32]byte
+	var signingKey [64]byte
 
 	secrets, err := c.Config.GetGlobalSecret(ctx)
 	if err != nil {
@@ -175,7 +175,7 @@ func (c *HMACStrategy) GenerateHMACForString(ctx context.Context, text string) (
 	}
 
 	if len(secrets) < minimumSecretLength {
-		return "", errors.Errorf("secret for signing HMAC-SHA512/256 is expected to be 32 byte long, got %d byte", len(secrets))
+		return "", errors.Errorf("secret for signing HMAC-SHA-512 is expected to be at least 64 bytes long, got %d byte", len(secrets))
 	}
 	copy(signingKey[:], secrets)
 
@@ -186,10 +186,10 @@ func (c *HMACStrategy) GenerateHMACForString(ctx context.Context, text string) (
 	return b64, nil
 }
 
-func (c *HMACStrategy) generateHMAC(ctx context.Context, data []byte, key *[32]byte) []byte {
+func (c *HMACStrategy) generateHMAC(ctx context.Context, data []byte, key *[64]byte) []byte {
 	hasher := c.Config.GetHMACHasher(ctx)
 	if hasher == nil {
-		hasher = sha512.New512_256
+		hasher = sha512.New
 	}
 	h := hmac.New(hasher, key[:])
 	// sha512.digest.Write() always returns nil for err, the panic should never happen

@@ -779,41 +779,17 @@
         "hashers": {
           "type": "object",
           "additionalProperties": false,
-          "description": "Configures hashing algorithms. Supports only BCrypt and PBKDF2 at the moment.",
+          "description": "Client secrets are hashed with PBKDF2-HMAC-SHA-512 only (CNSA-2.0-aligned profile).",
           "properties": {
-            "algorithm": {
-              "title": "Password hashing algorithm",
-              "description": "One of the values: pbkdf2, bcrypt.\n\nWarning! This value can not be changed once set as all existing OAuth 2.0 Clients will not be able to sign in any more.",
-              "type": "string",
-              "default": "pbkdf2",
-              "enum": [
-                "pbkdf2",
-                "bcrypt"
-              ]
-            },
-            "bcrypt": {
-              "type": "object",
-              "additionalProperties": false,
-              "description": "Configures the BCrypt hashing algorithm used for hashing OAuth 2.0 Client Secrets.",
-              "properties": {
-                "cost": {
-                  "type": "integer",
-                  "description": "Sets the BCrypt cost. The higher the value, the more CPU time is being used to generate hashes.",
-                  "default": 10,
-                  "minimum": 4,
-                  "maximum": 31
-                }
-              }
-            },
             "pbkdf2": {
               "type": "object",
               "additionalProperties": false,
-              "description": "Configures the PBKDF2 hashing algorithm used for hashing OAuth 2.0 Client Secrets.",
+              "description": "Configures PBKDF2-HMAC-SHA-512 hashing of OAuth 2.0 client secrets.",
               "properties": {
                 "iterations": {
                   "type": "integer",
-                  "description": "Sets the PBKDF2 iterations. The higher the value, the more CPU time is being used to generate hashes.",
-                  "default": 25000,
+                  "description": "Sets the PBKDF2 iterations. Values below the OWASP count for PBKDF2-HMAC-SHA-512 (210000) are raised to 210000.",
+                  "default": 210000,
                   "minimum": 1
                 }
               }
@@ -926,29 +902,29 @@
         "id_token_signing": {
           "type": "object",
           "additionalProperties": false,
-          "description": "ID-token signing algorithm gate for external relying parties. A client only receives ID tokens (and back-channel logout tokens) signed with the algorithm it advertised in its id_token_signed_response_alg client metadata; clients that advertised nothing get default_algorithm. This lets post-quantum algorithms such as ML-DSA-44 roll out per relying party instead of breaking every client whose JOSE library cannot verify them yet. See docs/id-token-signing-rotation.md for the rotation runbook.",
+          "description": "ID-token signing is ML-DSA-87 only (CNSA-2.0-aligned profile), including back-channel logout tokens and userinfo responses. A client advertising another id_token_signed_response_alg fails closed at issuance.",
           "properties": {
             "allowed_algorithms": {
               "type": "array",
               "items": {
                 "type": "string",
-                "enum": ["RS256", "RS384", "RS512", "PS256", "PS384", "PS512", "ES256", "ES384", "ES512", "EdDSA", "ML-DSA-44", "ML-DSA-65", "ML-DSA-87"]
+                "enum": ["ML-DSA-87"]
               },
-              "default": ["RS256", "RS384", "RS512", "PS256", "PS384", "PS512", "ES256", "ES384", "ES512", "EdDSA", "ML-DSA-44", "ML-DSA-65", "ML-DSA-87"],
-              "description": "Operator allowlist of ID-token signing algorithms. An algorithm removed from this list is no longer issued to any client, including clients that advertised it; issuance then fails closed instead of substituting another algorithm. Discovery advertises the intersection of this list with the algorithms that have a signing key. Removing RS256 here is the final crypto-agility flip once every relying party advertises a post-quantum algorithm."
+              "default": ["ML-DSA-87"],
+              "description": "Operator allowlist; only ML-DSA-87 is supported. Discovery advertises it only when an ML-DSA-87 signing key exists."
             },
             "default_algorithm": {
               "type": "string",
-              "enum": ["RS256", "RS384", "RS512", "PS256", "PS384", "PS512", "ES256", "ES384", "ES512", "EdDSA", "ML-DSA-44", "ML-DSA-65", "ML-DSA-87"],
-              "default": "RS256",
-              "description": "Algorithm issued to clients that advertised no id_token_signed_response_alg. RS256 is the OpenID Connect Dynamic Client Registration default. The newest private key with the resolved algorithm signs; if the openid key set has no such key, issuance fails closed."
+              "enum": ["ML-DSA-87"],
+              "default": "ML-DSA-87",
+              "description": "Algorithm issued to clients that advertised no id_token_signed_response_alg. Only ML-DSA-87."
             }
           }
         },
         "dpop": {
           "type": "object",
           "additionalProperties": false,
-          "description": "Demonstrating Proof-of-Possession (DPoP, RFC 9449) configuration. The shape mirrors upstream Ory (oauth2.dpop.*). Klawu extensions in the same area: oauth2.dpop_required_clients (clients that must bind codes via the dpop_jkt parameter), the dpop_jkt binding itself, and the c_s256 proof claim. Those have no upstream equivalent and are kept as documented divergences.",
+          "description": "Demonstrating Proof-of-Possession (DPoP, RFC 9449) configuration. The shape mirrors upstream Ory (oauth2.dpop.*). Klawu extensions in the same area: oauth2.dpop_required_clients (clients that must bind codes via the dpop_jkt parameter), the dpop_jkt binding itself, and the c_s512 proof claim. Those have no upstream equivalent and are kept as documented divergences.",
           "properties": {
             "enabled": {
               "type": "boolean",
@@ -960,13 +936,13 @@
               "items": {
                 "type": "string",
                 "enum": [
-                  "ML-DSA-44"
+                  "ML-DSA-87"
                 ]
               },
               "default": [
-                "ML-DSA-44"
+                "ML-DSA-87"
               ],
-              "description": "JWS algorithms accepted for DPoP proofs. Only ML-DSA-44 is supported: pure post-quantum proofs with an embedded AKP JWK (RFC 9964). ES256 was dropped in the dev phase, and ML-DSA-65/87 proofs exceed the 8 KiB proof header cap. Configuring any other algorithm fails proof verification closed."
+              "description": "JWS algorithms accepted for DPoP proofs. Only ML-DSA-87: pure proofs with an embedded AKP JWK (RFC 9964), 16 KiB proof cap. Configuring any other algorithm fails proof verification closed."
             },
             "proof_max_age": {
               "allOf": [
@@ -1021,7 +997,7 @@
             "type": "string"
           },
           "default": [],
-          "description": "Client IDs that must bind codes to a DPoP key by sending the dpop_jkt parameter (the base64url SHA-256 thumbprint of the client public key, RFC 9449 section 10) on the authorization request and at device authorization time. Redeeming a bound authorization code, and every poll of a bound device code, must then carry a valid ML-DSA-44 DPoP proof from that key (see oauth2.dpop.allowed_algorithms). Clients not listed may opt in by sending dpop_jkt and are then bound just the same. The legacy oauth2.device_authorization.dpop_required_clients key is unioned into this list.",
+          "description": "Client IDs that must bind codes to a DPoP key by sending the dpop_jkt parameter (the base64url SHA-512 thumbprint (jkt#S512, with dpop_jkt_method=S512) of the client public key, RFC 9449 section 10) on the authorization request and at device authorization time. Redeeming a bound authorization code, and every poll of a bound device code, must then carry a valid ML-DSA-87 DPoP proof from that key (see oauth2.dpop.allowed_algorithms). Clients not listed may opt in by sending dpop_jkt and are then bound just the same. The legacy oauth2.device_authorization.dpop_required_clients key is unioned into this list.",
           "examples": [
             [
               "klawu-cli"
@@ -1038,7 +1014,7 @@
                 "type": "string"
               },
               "default": [],
-              "description": "Legacy alias of oauth2.dpop_required_clients, kept for backward compatibility. Client IDs listed here must bind both device codes and authorization codes to a DPoP key by sending the dpop_jkt parameter (the base64url SHA-256 thumbprint of the client public key) at authorization time. The effective required list is the union of this key and oauth2.dpop_required_clients; remove a client from both keys to stop requiring the binding. Clients not listed may opt in by sending dpop_jkt.",
+              "description": "Legacy alias of oauth2.dpop_required_clients, kept for backward compatibility. Client IDs listed here must bind both device codes and authorization codes to a DPoP key by sending the dpop_jkt parameter (the base64url SHA-512 thumbprint (jkt#S512, with dpop_jkt_method=S512) of the client public key) at authorization time. The effective required list is the union of this key and oauth2.dpop_required_clients; remove a client from both keys to stop requiring the binding. Clients not listed may opt in by sending dpop_jkt.",
               "examples": [
                 [
                   "klawu-cli"

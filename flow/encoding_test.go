@@ -172,8 +172,8 @@ func TestEncoding(t *testing.T) {
 
 type cipherProvider struct{}
 
-func (c *cipherProvider) FlowCipher() *aead.XChaCha20Poly1305 {
-	return aead.NewXChaCha20Poly1305(c)
+func (c *cipherProvider) FlowCipher() *aead.AESGCM {
+	return aead.NewAESGCM(c)
 }
 
 func (c *cipherProvider) GetGlobalSecret(context.Context) ([]byte, error) {

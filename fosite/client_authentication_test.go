@@ -6,7 +6,7 @@ package fosite_test
 import (
 	"context"
 	"crypto/ecdsa"
-	"crypto/rsa"
+	"crypto/mldsa"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
@@ -21,6 +21,7 @@ import (
 	"github.com/ory/hydra/v2/fosite/internal/gen"
 
 	"github.com/go-jose/go-jose/v4"
+	josejwt "github.com/go-jose/go-jose/v4/jwt"
 	"github.com/pkg/errors"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -31,34 +32,43 @@ import (
 	"github.com/ory/hydra/v2/fosite/storage"
 )
 
-func mustGenerateRSAAssertion(t *testing.T, claims jwt.MapClaims, key *rsa.PrivateKey, kid string) string {
-	token := jwt.NewWithClaims(jose.RS256, claims)
+func mustGenerateMLDSAAssertion(t *testing.T, claims jwt.MapClaims, key *mldsa.PrivateKey, kid string) string {
+	t.Helper()
+	token := jwt.NewWithClaims(jose.MLDSA87, claims)
 	token.Header["kid"] = kid
 	tokenString, err := token.SignedString(key)
 	require.NoError(t, err)
 	return tokenString
 }
 
+// mustGenerateECDSAAssertion builds an ES256 assertion as a rejection
+// fixture: classical client assertions are not accepted.
 func mustGenerateECDSAAssertion(t *testing.T, claims jwt.MapClaims, key *ecdsa.PrivateKey, kid string) string {
-	token := jwt.NewWithClaims(jose.ES256, claims)
-	token.Header["kid"] = kid
-	tokenString, err := token.SignedString(key)
+	t.Helper()
+	signer, err := jose.NewSigner(jose.SigningKey{Algorithm: jose.ES256, Key: key},
+		(&jose.SignerOptions{}).WithHeader("kid", kid))
 	require.NoError(t, err)
-	return tokenString
+	raw, err := josejwt.Signed(signer).Claims(map[string]interface{}(claims)).Serialize()
+	require.NoError(t, err)
+	return raw
 }
 
-func mustGenerateHSAssertion(t *testing.T, claims jwt.MapClaims, key *rsa.PrivateKey, kid string) string {
-	token := jwt.NewWithClaims(jose.HS256, claims)
-	tokenString, err := token.SignedString([]byte("aaaaaaaaaaaaaaabbbbbbbbbbbbbbbbbbbbbbbcccccccccccccccccccccddddddddddddddddddddddd"))
+func mustGenerateHSAssertion(t *testing.T, claims jwt.MapClaims, key *mldsa.PrivateKey, kid string) string {
+	t.Helper()
+	signer, err := jose.NewSigner(jose.SigningKey{Algorithm: jose.HS256, Key: []byte("aaaaaaaaaaaaaaabbbbbbbbbbbbbbbbbbbbbbbcccccccccccccccccccccddddddddddddddddddddddd")},
+		(&jose.SignerOptions{}).WithHeader("kid", kid))
 	require.NoError(t, err)
-	return tokenString
+	raw, err := josejwt.Signed(signer).Claims(map[string]interface{}(claims)).Serialize()
+	require.NoError(t, err)
+	return raw
 }
 
-func mustGenerateNoneAssertion(t *testing.T, claims jwt.MapClaims, key *rsa.PrivateKey, kid string) string {
-	token := jwt.NewWithClaims(jwt.SigningMethodNone, claims)
-	tokenString, err := token.SignedString(jwt.UnsafeAllowNoneSignatureType)
+func mustGenerateNoneAssertion(t *testing.T, claims jwt.MapClaims, key *mldsa.PrivateKey, kid string) string {
+	t.Helper()
+	header := base64.RawURLEncoding.EncodeToString([]byte(`{"alg":"none","typ":"JWT"}`))
+	payload, err := json.Marshal(claims)
 	require.NoError(t, err)
-	return tokenString
+	return header + "." + base64.RawURLEncoding.EncodeToString(payload) + "."
 }
 
 // returns an http basic authorization header, encoded using application/x-www-form-urlencoded
@@ -74,7 +84,7 @@ func clientBasicAuthHeader(clientID, clientSecret string) http.Header {
 func TestAuthenticateClient(t *testing.T) {
 	const at = "urn:ietf:params:oauth:client-assertion-type:jwt-bearer"
 
-	hasher := &BCrypt{Config: &Config{HashCost: 6}}
+	hasher := &PBKDF2Hasher{}
 	f := &Fosite{
 		Store: storage.NewMemoryStore(),
 		Config: &Config{
@@ -93,13 +103,15 @@ func TestAuthenticateClient(t *testing.T) {
 	complexSecret, err := hasher.Hash(context.TODO(), []byte(complexSecretRaw))
 	require.NoError(t, err)
 
-	rsaKey := gen.MustRSAKey()
-	rsaJwks := &jose.JSONWebKeySet{
+	mlKey, err := mldsa.GenerateKey(mldsa.MLDSA87())
+	require.NoError(t, err)
+	mlJwks := &jose.JSONWebKeySet{
 		Keys: []jose.JSONWebKey{
 			{
-				KeyID: "kid-foo",
-				Use:   "sig",
-				Key:   &rsaKey.PublicKey,
+				KeyID:     "kid-foo",
+				Use:       "sig",
+				Key:       mlKey.PublicKey(),
+				Algorithm: "ML-DSA-87",
 			},
 		},
 	}
@@ -116,7 +128,7 @@ func TestAuthenticateClient(t *testing.T) {
 	}
 
 	var h http.HandlerFunc = func(w http.ResponseWriter, r *http.Request) {
-		require.NoError(t, json.NewEncoder(w).Encode(rsaJwks))
+		require.NoError(t, json.NewEncoder(w).Encode(mlJwks))
 	}
 	ts := httptest.NewServer(h)
 	defer ts.Close()
@@ -289,20 +301,21 @@ func TestAuthenticateClient(t *testing.T) {
 			expectErr: ErrInvalidRequest,
 		},
 		{
-			d:      "should pass with proper RSA assertion when JWKs are set within the client and client_id is not set in the request",
-			client: &DefaultOpenIDConnectClient{DefaultClient: &DefaultClient{ID: "bar", Secret: barSecret}, JSONWebKeys: rsaJwks, TokenEndpointAuthMethod: "private_key_jwt"},
-			form: url.Values{"client_assertion": {mustGenerateRSAAssertion(t, jwt.MapClaims{
+			d:      "should pass with proper ML-DSA-87 assertion when JWKs are set within the client and client_id is not set in the request",
+			client: &DefaultOpenIDConnectClient{DefaultClient: &DefaultClient{ID: "bar", Secret: barSecret}, JSONWebKeys: mlJwks, TokenEndpointAuthMethod: "private_key_jwt"},
+			form: url.Values{"client_assertion": {mustGenerateMLDSAAssertion(t, jwt.MapClaims{
 				"sub": "bar",
 				"exp": time.Now().Add(time.Hour).Unix(),
 				"iss": "bar",
 				"jti": "12345",
 				"aud": "token-url",
-			}, rsaKey, "kid-foo")}, "client_assertion_type": []string{at}},
+			}, mlKey, "kid-foo")}, "client_assertion_type": []string{at}},
 			r: new(http.Request),
 		},
 		{
-			d:      "should pass with proper ECDSA assertion when JWKs are set within the client and client_id is not set in the request",
-			client: &DefaultOpenIDConnectClient{DefaultClient: &DefaultClient{ID: "bar", Secret: barSecret}, JSONWebKeys: ecdsaJwks, TokenEndpointAuthMethod: "private_key_jwt", TokenEndpointAuthSigningAlgorithm: "ES256"},
+			d:         "should fail because ECDSA assertion is not ML-DSA-87",
+			expectErr: ErrInvalidClient,
+			client:    &DefaultOpenIDConnectClient{DefaultClient: &DefaultClient{ID: "bar", Secret: barSecret}, JSONWebKeys: ecdsaJwks, TokenEndpointAuthMethod: "private_key_jwt", TokenEndpointAuthSigningAlgorithm: "ES256"},
 			form: url.Values{"client_assertion": {mustGenerateECDSAAssertion(t, jwt.MapClaims{
 				"sub": "bar",
 				"exp": time.Now().Add(time.Hour).Unix(),
@@ -313,206 +326,206 @@ func TestAuthenticateClient(t *testing.T) {
 			r: new(http.Request),
 		},
 		{
-			d:      "should fail because RSA assertion is used, but ECDSA assertion is required",
+			d:      "should fail because ML-DSA-87 assertion is used, but client enforces ES256",
 			client: &DefaultOpenIDConnectClient{DefaultClient: &DefaultClient{ID: "bar", Secret: barSecret}, JSONWebKeys: ecdsaJwks, TokenEndpointAuthMethod: "private_key_jwt", TokenEndpointAuthSigningAlgorithm: "ES256"},
-			form: url.Values{"client_assertion": {mustGenerateRSAAssertion(t, jwt.MapClaims{
+			form: url.Values{"client_assertion": {mustGenerateMLDSAAssertion(t, jwt.MapClaims{
 				"sub": "bar",
 				"exp": time.Now().Add(time.Hour).Unix(),
 				"iss": "bar",
 				"jti": "12345",
 				"aud": "token-url",
-			}, rsaKey, "kid-foo")}, "client_assertion_type": []string{at}},
+			}, mlKey, "kid-foo")}, "client_assertion_type": []string{at}},
 			r:         new(http.Request),
 			expectErr: ErrInvalidClient,
 		},
 		{
 			d:      "should fail because token auth method is not private_key_jwt, but client_secret_jwt",
-			client: &DefaultOpenIDConnectClient{DefaultClient: &DefaultClient{ID: "bar", Secret: barSecret}, JSONWebKeys: rsaJwks, TokenEndpointAuthMethod: "client_secret_jwt"},
-			form: url.Values{"client_assertion": {mustGenerateRSAAssertion(t, jwt.MapClaims{
+			client: &DefaultOpenIDConnectClient{DefaultClient: &DefaultClient{ID: "bar", Secret: barSecret}, JSONWebKeys: mlJwks, TokenEndpointAuthMethod: "client_secret_jwt"},
+			form: url.Values{"client_assertion": {mustGenerateMLDSAAssertion(t, jwt.MapClaims{
 				"sub": "bar",
 				"exp": time.Now().Add(time.Hour).Unix(),
 				"iss": "bar",
 				"jti": "12345",
 				"aud": "token-url",
-			}, rsaKey, "kid-foo")}, "client_assertion_type": []string{at}},
+			}, mlKey, "kid-foo")}, "client_assertion_type": []string{at}},
 			r:         new(http.Request),
 			expectErr: ErrInvalidClient,
 		},
 		{
 			d:      "should fail because token auth method is not private_key_jwt, but none",
-			client: &DefaultOpenIDConnectClient{DefaultClient: &DefaultClient{ID: "bar", Secret: barSecret}, JSONWebKeys: rsaJwks, TokenEndpointAuthMethod: "none"},
-			form: url.Values{"client_assertion": {mustGenerateRSAAssertion(t, jwt.MapClaims{
+			client: &DefaultOpenIDConnectClient{DefaultClient: &DefaultClient{ID: "bar", Secret: barSecret}, JSONWebKeys: mlJwks, TokenEndpointAuthMethod: "none"},
+			form: url.Values{"client_assertion": {mustGenerateMLDSAAssertion(t, jwt.MapClaims{
 				"sub": "bar",
 				"exp": time.Now().Add(time.Hour).Unix(),
 				"iss": "bar",
 				"jti": "12345",
 				"aud": "token-url",
-			}, rsaKey, "kid-foo")}, "client_assertion_type": []string{at}},
+			}, mlKey, "kid-foo")}, "client_assertion_type": []string{at}},
 			r:         new(http.Request),
 			expectErr: ErrInvalidClient,
 		},
 		{
 			d:      "should fail because token auth method is not private_key_jwt, but client_secret_post",
-			client: &DefaultOpenIDConnectClient{DefaultClient: &DefaultClient{ID: "bar", Secret: barSecret}, JSONWebKeys: rsaJwks, TokenEndpointAuthMethod: "client_secret_post"},
-			form: url.Values{"client_assertion": {mustGenerateRSAAssertion(t, jwt.MapClaims{
+			client: &DefaultOpenIDConnectClient{DefaultClient: &DefaultClient{ID: "bar", Secret: barSecret}, JSONWebKeys: mlJwks, TokenEndpointAuthMethod: "client_secret_post"},
+			form: url.Values{"client_assertion": {mustGenerateMLDSAAssertion(t, jwt.MapClaims{
 				"sub": "bar",
 				"exp": time.Now().Add(time.Hour).Unix(),
 				"iss": "bar",
 				"jti": "12345",
 				"aud": "token-url",
-			}, rsaKey, "kid-foo")}, "client_assertion_type": []string{at}},
+			}, mlKey, "kid-foo")}, "client_assertion_type": []string{at}},
 			r:         new(http.Request),
 			expectErr: ErrInvalidClient,
 		},
 		{
 			d:      "should fail because token auth method is not private_key_jwt, but client_secret_basic",
-			client: &DefaultOpenIDConnectClient{DefaultClient: &DefaultClient{ID: "bar", Secret: barSecret}, JSONWebKeys: rsaJwks, TokenEndpointAuthMethod: "client_secret_basic"},
-			form: url.Values{"client_assertion": {mustGenerateRSAAssertion(t, jwt.MapClaims{
+			client: &DefaultOpenIDConnectClient{DefaultClient: &DefaultClient{ID: "bar", Secret: barSecret}, JSONWebKeys: mlJwks, TokenEndpointAuthMethod: "client_secret_basic"},
+			form: url.Values{"client_assertion": {mustGenerateMLDSAAssertion(t, jwt.MapClaims{
 				"sub": "bar",
 				"exp": time.Now().Add(time.Hour).Unix(),
 				"iss": "bar",
 				"jti": "12345",
 				"aud": "token-url",
-			}, rsaKey, "kid-foo")}, "client_assertion_type": []string{at}},
+			}, mlKey, "kid-foo")}, "client_assertion_type": []string{at}},
 			r:         new(http.Request),
 			expectErr: ErrInvalidClient,
 		},
 		{
 			d:      "should fail because token auth method is not private_key_jwt, but foobar",
-			client: &DefaultOpenIDConnectClient{DefaultClient: &DefaultClient{ID: "bar", Secret: barSecret}, JSONWebKeys: rsaJwks, TokenEndpointAuthMethod: "foobar"},
-			form: url.Values{"client_assertion": {mustGenerateRSAAssertion(t, jwt.MapClaims{
+			client: &DefaultOpenIDConnectClient{DefaultClient: &DefaultClient{ID: "bar", Secret: barSecret}, JSONWebKeys: mlJwks, TokenEndpointAuthMethod: "foobar"},
+			form: url.Values{"client_assertion": {mustGenerateMLDSAAssertion(t, jwt.MapClaims{
 				"sub": "bar",
 				"exp": time.Now().Add(time.Hour).Unix(),
 				"iss": "bar",
 				"jti": "12345",
 				"aud": "token-url",
-			}, rsaKey, "kid-foo")}, "client_assertion_type": []string{at}},
+			}, mlKey, "kid-foo")}, "client_assertion_type": []string{at}},
 			r:         new(http.Request),
 			expectErr: ErrInvalidClient,
 		},
 		{
 			d:      "should pass with proper assertion when JWKs are set within the client and client_id is not set in the request (aud is array)",
-			client: &DefaultOpenIDConnectClient{DefaultClient: &DefaultClient{ID: "bar", Secret: barSecret}, JSONWebKeys: rsaJwks, TokenEndpointAuthMethod: "private_key_jwt"},
-			form: url.Values{"client_assertion": {mustGenerateRSAAssertion(t, jwt.MapClaims{
+			client: &DefaultOpenIDConnectClient{DefaultClient: &DefaultClient{ID: "bar", Secret: barSecret}, JSONWebKeys: mlJwks, TokenEndpointAuthMethod: "private_key_jwt"},
+			form: url.Values{"client_assertion": {mustGenerateMLDSAAssertion(t, jwt.MapClaims{
 				"sub": "bar",
 				"exp": time.Now().Add(time.Hour).Unix(),
 				"iss": "bar",
 				"jti": "12345",
 				"aud": []string{"token-url-2", "token-url"},
-			}, rsaKey, "kid-foo")}, "client_assertion_type": []string{at}},
+			}, mlKey, "kid-foo")}, "client_assertion_type": []string{at}},
 			r: new(http.Request),
 		},
 		{
 			d:      "should fail because audience (array) does not match token url",
-			client: &DefaultOpenIDConnectClient{DefaultClient: &DefaultClient{ID: "bar", Secret: barSecret}, JSONWebKeys: rsaJwks, TokenEndpointAuthMethod: "private_key_jwt"},
-			form: url.Values{"client_assertion": {mustGenerateRSAAssertion(t, jwt.MapClaims{
+			client: &DefaultOpenIDConnectClient{DefaultClient: &DefaultClient{ID: "bar", Secret: barSecret}, JSONWebKeys: mlJwks, TokenEndpointAuthMethod: "private_key_jwt"},
+			form: url.Values{"client_assertion": {mustGenerateMLDSAAssertion(t, jwt.MapClaims{
 				"sub": "bar",
 				"exp": time.Now().Add(time.Hour).Unix(),
 				"iss": "bar",
 				"jti": "12345",
 				"aud": []string{"token-url-1", "token-url-2"},
-			}, rsaKey, "kid-foo")}, "client_assertion_type": []string{at}},
+			}, mlKey, "kid-foo")}, "client_assertion_type": []string{at}},
 			r:         new(http.Request),
 			expectErr: ErrInvalidClient,
 		},
 		{
 			d:      "should pass with proper assertion when JWKs are set within the client",
-			client: &DefaultOpenIDConnectClient{DefaultClient: &DefaultClient{ID: "bar", Secret: barSecret}, JSONWebKeys: rsaJwks, TokenEndpointAuthMethod: "private_key_jwt"},
-			form: url.Values{"client_id": []string{"bar"}, "client_assertion": {mustGenerateRSAAssertion(t, jwt.MapClaims{
+			client: &DefaultOpenIDConnectClient{DefaultClient: &DefaultClient{ID: "bar", Secret: barSecret}, JSONWebKeys: mlJwks, TokenEndpointAuthMethod: "private_key_jwt"},
+			form: url.Values{"client_id": []string{"bar"}, "client_assertion": {mustGenerateMLDSAAssertion(t, jwt.MapClaims{
 				"sub": "bar",
 				"exp": time.Now().Add(time.Hour).Unix(),
 				"iss": "bar",
 				"jti": "12345",
 				"aud": "token-url",
-			}, rsaKey, "kid-foo")}, "client_assertion_type": []string{at}},
+			}, mlKey, "kid-foo")}, "client_assertion_type": []string{at}},
 			r: new(http.Request),
 		},
 		{
 			d:      "should fail because JWT algorithm is HS256",
-			client: &DefaultOpenIDConnectClient{DefaultClient: &DefaultClient{ID: "bar", Secret: barSecret}, JSONWebKeys: rsaJwks, TokenEndpointAuthMethod: "private_key_jwt"},
+			client: &DefaultOpenIDConnectClient{DefaultClient: &DefaultClient{ID: "bar", Secret: barSecret}, JSONWebKeys: mlJwks, TokenEndpointAuthMethod: "private_key_jwt"},
 			form: url.Values{"client_id": []string{"bar"}, "client_assertion": {mustGenerateHSAssertion(t, jwt.MapClaims{
 				"sub": "bar",
 				"exp": time.Now().Add(time.Hour).Unix(),
 				"iss": "bar",
 				"jti": "12345",
 				"aud": "token-url",
-			}, rsaKey, "kid-foo")}, "client_assertion_type": []string{at}},
+			}, mlKey, "kid-foo")}, "client_assertion_type": []string{at}},
 			r:         new(http.Request),
 			expectErr: ErrInvalidClient,
 		},
 		{
 			d:      "should fail because JWT algorithm is none",
-			client: &DefaultOpenIDConnectClient{DefaultClient: &DefaultClient{ID: "bar", Secret: barSecret}, JSONWebKeys: rsaJwks, TokenEndpointAuthMethod: "private_key_jwt"},
+			client: &DefaultOpenIDConnectClient{DefaultClient: &DefaultClient{ID: "bar", Secret: barSecret}, JSONWebKeys: mlJwks, TokenEndpointAuthMethod: "private_key_jwt"},
 			form: url.Values{"client_id": []string{"bar"}, "client_assertion": {mustGenerateNoneAssertion(t, jwt.MapClaims{
 				"sub": "bar",
 				"exp": time.Now().Add(time.Hour).Unix(),
 				"iss": "bar",
 				"jti": "12345",
 				"aud": "token-url",
-			}, rsaKey, "kid-foo")}, "client_assertion_type": []string{at}},
+			}, mlKey, "kid-foo")}, "client_assertion_type": []string{at}},
 			r:         new(http.Request),
 			expectErr: ErrInvalidClient,
 		},
 		{
 			d:      "should pass with proper assertion when JWKs URI is set",
 			client: &DefaultOpenIDConnectClient{DefaultClient: &DefaultClient{ID: "bar", Secret: barSecret}, JSONWebKeysURI: ts.URL, TokenEndpointAuthMethod: "private_key_jwt"},
-			form: url.Values{"client_id": []string{"bar"}, "client_assertion": {mustGenerateRSAAssertion(t, jwt.MapClaims{
+			form: url.Values{"client_id": []string{"bar"}, "client_assertion": {mustGenerateMLDSAAssertion(t, jwt.MapClaims{
 				"sub": "bar",
 				"exp": time.Now().Add(time.Hour).Unix(),
 				"iss": "bar",
 				"jti": "12345",
 				"aud": "token-url",
-			}, rsaKey, "kid-foo")}, "client_assertion_type": []string{at}},
+			}, mlKey, "kid-foo")}, "client_assertion_type": []string{at}},
 			r: new(http.Request),
 		},
 		{
 			d:      "should fail because client_assertion sub does not match client",
-			client: &DefaultOpenIDConnectClient{DefaultClient: &DefaultClient{ID: "bar", Secret: barSecret}, JSONWebKeys: rsaJwks, TokenEndpointAuthMethod: "private_key_jwt"},
-			form: url.Values{"client_id": []string{"bar"}, "client_assertion": {mustGenerateRSAAssertion(t, jwt.MapClaims{
+			client: &DefaultOpenIDConnectClient{DefaultClient: &DefaultClient{ID: "bar", Secret: barSecret}, JSONWebKeys: mlJwks, TokenEndpointAuthMethod: "private_key_jwt"},
+			form: url.Values{"client_id": []string{"bar"}, "client_assertion": {mustGenerateMLDSAAssertion(t, jwt.MapClaims{
 				"sub": "not-bar",
 				"exp": time.Now().Add(time.Hour).Unix(),
 				"iss": "bar",
 				"jti": "12345",
 				"aud": "token-url",
-			}, rsaKey, "kid-foo")}, "client_assertion_type": []string{at}},
+			}, mlKey, "kid-foo")}, "client_assertion_type": []string{at}},
 			r:         new(http.Request),
 			expectErr: ErrInvalidClient,
 		},
 		{
 			d:      "should fail because client_assertion iss does not match client",
-			client: &DefaultOpenIDConnectClient{DefaultClient: &DefaultClient{ID: "bar", Secret: barSecret}, JSONWebKeys: rsaJwks, TokenEndpointAuthMethod: "private_key_jwt"},
-			form: url.Values{"client_id": []string{"bar"}, "client_assertion": {mustGenerateRSAAssertion(t, jwt.MapClaims{
+			client: &DefaultOpenIDConnectClient{DefaultClient: &DefaultClient{ID: "bar", Secret: barSecret}, JSONWebKeys: mlJwks, TokenEndpointAuthMethod: "private_key_jwt"},
+			form: url.Values{"client_id": []string{"bar"}, "client_assertion": {mustGenerateMLDSAAssertion(t, jwt.MapClaims{
 				"sub": "bar",
 				"exp": time.Now().Add(time.Hour).Unix(),
 				"iss": "not-bar",
 				"jti": "12345",
 				"aud": "token-url",
-			}, rsaKey, "kid-foo")}, "client_assertion_type": []string{at}},
+			}, mlKey, "kid-foo")}, "client_assertion_type": []string{at}},
 			r:         new(http.Request),
 			expectErr: ErrInvalidClient,
 		},
 		{
 			d:      "should fail because client_assertion jti is not set",
-			client: &DefaultOpenIDConnectClient{DefaultClient: &DefaultClient{ID: "bar", Secret: barSecret}, JSONWebKeys: rsaJwks, TokenEndpointAuthMethod: "private_key_jwt"},
-			form: url.Values{"client_id": []string{"bar"}, "client_assertion": {mustGenerateRSAAssertion(t, jwt.MapClaims{
+			client: &DefaultOpenIDConnectClient{DefaultClient: &DefaultClient{ID: "bar", Secret: barSecret}, JSONWebKeys: mlJwks, TokenEndpointAuthMethod: "private_key_jwt"},
+			form: url.Values{"client_id": []string{"bar"}, "client_assertion": {mustGenerateMLDSAAssertion(t, jwt.MapClaims{
 				"sub": "bar",
 				"exp": time.Now().Add(time.Hour).Unix(),
 				"iss": "bar",
 				"aud": "token-url",
-			}, rsaKey, "kid-foo")}, "client_assertion_type": []string{at}},
+			}, mlKey, "kid-foo")}, "client_assertion_type": []string{at}},
 			r:         new(http.Request),
 			expectErr: ErrInvalidClient,
 		},
 		{
 			d:      "should fail because client_assertion aud is not set",
-			client: &DefaultOpenIDConnectClient{DefaultClient: &DefaultClient{ID: "bar", Secret: barSecret}, JSONWebKeys: rsaJwks, TokenEndpointAuthMethod: "private_key_jwt"},
-			form: url.Values{"client_id": []string{"bar"}, "client_assertion": {mustGenerateRSAAssertion(t, jwt.MapClaims{
+			client: &DefaultOpenIDConnectClient{DefaultClient: &DefaultClient{ID: "bar", Secret: barSecret}, JSONWebKeys: mlJwks, TokenEndpointAuthMethod: "private_key_jwt"},
+			form: url.Values{"client_id": []string{"bar"}, "client_assertion": {mustGenerateMLDSAAssertion(t, jwt.MapClaims{
 				"sub": "bar",
 				"exp": time.Now().Add(time.Hour).Unix(),
 				"iss": "bar",
 				"jti": "12345",
 				"aud": "not-token-url",
-			}, rsaKey, "kid-foo")}, "client_assertion_type": []string{at}},
+			}, mlKey, "kid-foo")}, "client_assertion_type": []string{at}},
 			r:         new(http.Request),
 			expectErr: ErrInvalidClient,
 		},
@@ -547,7 +560,8 @@ func TestAuthenticateClient(t *testing.T) {
 func TestAuthenticateClientTwice(t *testing.T) {
 	const at = "urn:ietf:params:oauth:client-assertion-type:jwt-bearer"
 
-	key := gen.MustRSAKey()
+	key, err := mldsa.GenerateKey(mldsa.MLDSA87())
+	require.NoError(t, err)
 	client := &DefaultOpenIDConnectClient{
 		DefaultClient: &DefaultClient{
 			ID:     "bar",
@@ -556,9 +570,10 @@ func TestAuthenticateClientTwice(t *testing.T) {
 		JSONWebKeys: &jose.JSONWebKeySet{
 			Keys: []jose.JSONWebKey{
 				{
-					KeyID: "kid-foo",
-					Use:   "sig",
-					Key:   &key.PublicKey,
+					KeyID:     "kid-foo",
+					Use:       "sig",
+					Key:       key.PublicKey(),
+					Algorithm: "ML-DSA-87",
 				},
 			},
 		},
@@ -567,7 +582,7 @@ func TestAuthenticateClientTwice(t *testing.T) {
 	store := storage.NewMemoryStore()
 	store.Clients[client.ID] = client
 
-	hasher := &BCrypt{&Config{HashCost: 6}}
+	hasher := &PBKDF2Hasher{}
 	f := &Fosite{
 		Store: store,
 		Config: &Config{
@@ -577,7 +592,7 @@ func TestAuthenticateClientTwice(t *testing.T) {
 		},
 	}
 
-	formValues := url.Values{"client_id": []string{"bar"}, "client_assertion": {mustGenerateRSAAssertion(t, jwt.MapClaims{
+	formValues := url.Values{"client_id": []string{"bar"}, "client_assertion": {mustGenerateMLDSAAssertion(t, jwt.MapClaims{
 		"sub": "bar",
 		"exp": time.Now().Add(time.Hour).Unix(),
 		"iss": "bar",

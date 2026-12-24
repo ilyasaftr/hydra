@@ -114,7 +114,7 @@ func TestExplicit_PopulateTokenEndpointResponse(t *testing.T) {
 				assert.NotEmpty(t, aresp.GetExtra("id_token"))
 				idToken, _ := aresp.GetExtra("id_token").(string)
 				decodedIdToken, err := jwt.Parse(idToken, func(token *jwt.Token) (interface{}, error) {
-					return key.PublicKey, nil
+					return key.PublicKey(), nil
 				})
 				require.NoError(t, err)
 				claims := decodedIdToken.Claims
@@ -146,7 +146,7 @@ func TestExplicit_PopulateTokenEndpointResponse(t *testing.T) {
 				assert.NotEmpty(t, aresp.GetExtra("id_token"))
 				idToken, _ := aresp.GetExtra("id_token").(string)
 				decodedIdToken, err := jwt.Parse(idToken, func(token *jwt.Token) (interface{}, error) {
-					return key.PublicKey, nil
+					return key.PublicKey(), nil
 				})
 				require.NoError(t, err)
 				claims := decodedIdToken.Claims

@@ -16,7 +16,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/gorilla/sessions"
 	pkgerr "github.com/pkg/errors"
 	"github.com/sirupsen/logrus"
 	"github.com/sirupsen/logrus/hooks/test"
@@ -104,8 +103,9 @@ func TestRegistrySQL_newKeyStrategy_handlesNetworkError(t *testing.T) {
 func TestRegistrySQL_CookieStore_MaxAgeZero(t *testing.T) {
 	t.Parallel()
 
-	// Test ensures that CookieStore MaxAge option is equal to zero after initialization
-
+	// The session cookie store seals values with AES-256-GCM and
+	// leaves expiry to the caller (MaxAge zero semantics): a saved
+	// session round-trips through the cookie.
 	r, err := New(t.Context(), SkipNetworkInit(), DisableValidation(), WithConfigOptions(
 		configx.WithValues(map[string]any{
 			config.KeyDSN:             dbal.NewSQLiteTestDatabase(t),
@@ -116,9 +116,22 @@ func TestRegistrySQL_CookieStore_MaxAgeZero(t *testing.T) {
 
 	s, err := r.CookieStore(t.Context())
 	require.NoError(t, err)
-	cs := s.(*sessions.CookieStore)
 
-	assert.Equal(t, cs.Options.MaxAge, 0)
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	sess, err := s.New(req, "test-session")
+	require.NoError(t, err)
+	sess.Values["foo"] = "bar"
+	rec := httptest.NewRecorder()
+	require.NoError(t, s.Save(req, rec, sess))
+	cookies := rec.Result().Cookies()
+	require.Len(t, cookies, 1)
+	assert.Equal(t, 0, cookies[0].MaxAge)
+
+	req2 := httptest.NewRequest(http.MethodGet, "/", nil)
+	req2.AddCookie(cookies[0])
+	sess2, err := s.Get(req2, "test-session")
+	require.NoError(t, err)
+	assert.Equal(t, "bar", sess2.Values["foo"])
 }
 
 func TestRegistrySQL_HTTPClient(t *testing.T) {

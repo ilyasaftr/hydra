@@ -15,47 +15,22 @@ const utc = require("dayjs/plugin/utc")
 dayjs.extend(utc)
 dayjs.extend(isBetween)
 
-const jwt = require("jsonwebtoken")
+const {
+  generateMlDsa87KeyPair,
+  mlDsa87PublicJwk,
+  signMlDsaJwt,
+} = require("../../helpers/mldsa")
 
 let testPublicJwk
-let testPrivatePem
-let invalidtestPrivatePem
+let testSecretKey
+let invalidTestSecretKey
 const initTestKeyPairs = async () => {
-  const algorithm = {
-    name: "RSASSA-PKCS1-v1_5",
-    modulusLength: 2048,
-    publicExponent: new Uint8Array([1, 0, 1]),
-    hash: "SHA-256",
-  }
-  const keys = await crypto.subtle.generateKey(algorithm, true, [
-    "sign",
-    "verify",
-  ])
+  const keys = generateMlDsa87KeyPair()
+  testPublicJwk = mlDsa87PublicJwk(keys.publicKey, "token-service-key")
+  testSecretKey = keys.secretKey
 
-  // public key to jwk
-  const publicJwk = await crypto.subtle.exportKey("jwk", keys.publicKey)
-  publicJwk.kid = "token-service-key"
-
-  // private key to pem
-  const exportedPK = await crypto.subtle.exportKey("pkcs8", keys.privateKey)
-  const exportedAsBase64 = Buffer.from(exportedPK).toString("base64")
-  const privatePem = `-----BEGIN PRIVATE KEY-----\n${exportedAsBase64}\n-----END PRIVATE KEY-----`
-
-  // create another private key to test invalid signatures
-  const invalidKeys = await crypto.subtle.generateKey(algorithm, true, [
-    "sign",
-    "verify",
-  ])
-  const invalidPK = await crypto.subtle.exportKey(
-    "pkcs8",
-    invalidKeys.privateKey,
-  )
-  const invalidAsBase64 = Buffer.from(invalidPK).toString("base64")
-  const invalidPrivatePem = `-----BEGIN PRIVATE KEY-----\n${invalidAsBase64}\n-----END PRIVATE KEY-----`
-
-  testPublicJwk = publicJwk
-  testPrivatePem = privatePem
-  invalidtestPrivatePem = invalidPrivatePem
+  // create another key pair to test invalid signatures
+  invalidTestSecretKey = generateMlDsa87KeyPair().secretKey
 }
 
 const accessTokenStrategies = ["opaque", "jwt"]
@@ -113,8 +88,8 @@ accessTokenStrategies.forEach((accessTokenStrategy) => {
           const grant = gr(prng())
           createGrant(grant)
 
-          const assertion = jwt.sign(jwtAssertion(grant), testPrivatePem, {
-            algorithm: "RS256",
+          const assertion = signMlDsaJwt(jwtAssertion(grant), testSecretKey, {
+            algorithm: "ML-DSA-87",
           })
 
           cy.request({
@@ -146,8 +121,8 @@ accessTokenStrategies.forEach((accessTokenStrategy) => {
           const grant = gr(prng())
           createGrant(grant)
 
-          const assertion = jwt.sign(jwtAssertion(grant), testPrivatePem, {
-            algorithm: "RS256",
+          const assertion = signMlDsaJwt(jwtAssertion(grant), testSecretKey, {
+            algorithm: "ML-DSA-87",
           })
 
           cy.request({
@@ -175,7 +150,9 @@ accessTokenStrategies.forEach((accessTokenStrategy) => {
 
           var ja = jwtAssertion(grant)
           delete ja["jti"]
-          const assertion = jwt.sign(ja, testPrivatePem, { algorithm: "RS256" })
+          const assertion = signMlDsaJwt(ja, testSecretKey, {
+            algorithm: "ML-DSA-87",
+          })
 
           // first token request should work fine
           cy.request({
@@ -204,8 +181,8 @@ accessTokenStrategies.forEach((accessTokenStrategy) => {
           createGrant(grant)
 
           const jwt1 = jwtAssertion(grant)
-          const assertion1 = jwt.sign(jwt1, testPrivatePem, {
-            algorithm: "RS256",
+          const assertion1 = signMlDsaJwt(jwt1, testSecretKey, {
+            algorithm: "ML-DSA-87",
           })
 
           // first token request should work fine
@@ -231,10 +208,10 @@ accessTokenStrategies.forEach((accessTokenStrategy) => {
               expect(token_type).to.not.be.empty
             })
 
-          const assertion2 = jwt.sign(
+          const assertion2 = signMlDsaJwt(
             jwtAssertion(grant, { jti: jwt1["jti"] }),
-            testPrivatePem,
-            { algorithm: "RS256" },
+            testSecretKey,
+            { algorithm: "ML-DSA-87" },
           )
 
           // the second should fail
@@ -265,8 +242,8 @@ accessTokenStrategies.forEach((accessTokenStrategy) => {
 
           var ja = jwtAssertion(grant)
           delete ja["iat"]
-          const assertion = jwt.sign(ja, testPrivatePem, {
-            algorithm: "RS256",
+          const assertion = signMlDsaJwt(ja, testSecretKey, {
+            algorithm: "ML-DSA-87",
             noTimestamp: true,
           })
 
@@ -296,11 +273,11 @@ accessTokenStrategies.forEach((accessTokenStrategy) => {
           const grant = gr(prng())
           createGrant(grant)
 
-          const assertion = jwt.sign(
+          const assertion = signMlDsaJwt(
             jwtAssertion(grant),
-            invalidtestPrivatePem,
+            invalidTestSecretKey,
             {
-              algorithm: "RS256",
+              algorithm: "ML-DSA-87",
             },
           )
 
@@ -329,10 +306,10 @@ accessTokenStrategies.forEach((accessTokenStrategy) => {
           const grant = gr(prng())
           createGrant(grant)
 
-          const assertion = jwt.sign(
+          const assertion = signMlDsaJwt(
             jwtAssertion(grant, { sub: "invalid_subject" }),
-            testPrivatePem,
-            { algorithm: "RS256" },
+            testSecretKey,
+            { algorithm: "ML-DSA-87" },
           )
 
           cy.request({
@@ -360,11 +337,11 @@ accessTokenStrategies.forEach((accessTokenStrategy) => {
           const grant = gr("") // allow any subject
           createGrant(grant)
 
-          const assertion = jwt.sign(
+          const assertion = signMlDsaJwt(
             jwtAssertion(grant, { sub: "any-subject-is-valid" }),
-            testPrivatePem,
+            testSecretKey,
             {
-              algorithm: "RS256",
+              algorithm: "ML-DSA-87",
             },
           )
 
@@ -397,10 +374,10 @@ accessTokenStrategies.forEach((accessTokenStrategy) => {
           const grant = gr(prng())
           createGrant(grant)
 
-          const assertion = jwt.sign(
+          const assertion = signMlDsaJwt(
             jwtAssertion(grant, { iss: "invalid_issuer" }),
-            testPrivatePem,
-            { algorithm: "RS256" },
+            testSecretKey,
+            { algorithm: "ML-DSA-87" },
           )
 
           cy.request({
@@ -428,10 +405,10 @@ accessTokenStrategies.forEach((accessTokenStrategy) => {
           const grant = gr(prng())
           createGrant(grant)
 
-          const assertion = jwt.sign(
+          const assertion = signMlDsaJwt(
             jwtAssertion(grant, { aud: "invalid_audience" }),
-            testPrivatePem,
-            { algorithm: "RS256" },
+            testSecretKey,
+            { algorithm: "ML-DSA-87" },
           )
 
           cy.request({
@@ -459,7 +436,7 @@ accessTokenStrategies.forEach((accessTokenStrategy) => {
           const grant = gr(prng())
           createGrant(grant)
 
-          const assertion = jwt.sign(
+          const assertion = signMlDsaJwt(
             jwtAssertion(grant, {
               exp: dayjs()
                 .utc()
@@ -467,8 +444,8 @@ accessTokenStrategies.forEach((accessTokenStrategy) => {
                 .set("millisecond", 0)
                 .unix(),
             }),
-            testPrivatePem,
-            { algorithm: "RS256" },
+            testSecretKey,
+            { algorithm: "ML-DSA-87" },
           )
 
           cy.request({
@@ -496,12 +473,12 @@ accessTokenStrategies.forEach((accessTokenStrategy) => {
           const grant = gr(prng())
           createGrant(grant)
 
-          const assertion = jwt.sign(
+          const assertion = signMlDsaJwt(
             jwtAssertion(grant, {
               nbf: dayjs().utc().add(1, "minute").set("millisecond", 0).unix(),
             }),
-            testPrivatePem,
-            { algorithm: "RS256" },
+            testSecretKey,
+            { algorithm: "ML-DSA-87" },
           )
 
           cy.request({
@@ -529,7 +506,7 @@ accessTokenStrategies.forEach((accessTokenStrategy) => {
           const grant = gr(prng())
           createGrant(grant)
 
-          const assertion = jwt.sign(
+          const assertion = signMlDsaJwt(
             jwtAssertion(grant, {
               nbf: dayjs()
                 .utc()
@@ -537,8 +514,8 @@ accessTokenStrategies.forEach((accessTokenStrategy) => {
                 .set("millisecond", 0)
                 .unix(),
             }),
-            testPrivatePem,
-            { algorithm: "RS256" },
+            testSecretKey,
+            { algorithm: "ML-DSA-87" },
           )
 
           cy.request({

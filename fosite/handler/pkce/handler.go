@@ -5,7 +5,8 @@ package pkce
 
 import (
 	"context"
-	"crypto/sha256"
+	"crypto/sha512"
+	"crypto/subtle"
 	"encoding/base64"
 	"regexp"
 
@@ -24,7 +25,6 @@ type Handler struct {
 	Config   interface {
 		fosite.EnforcePKCEProvider
 		fosite.EnforcePKCEForPublicClientsProvider
-		fosite.EnablePKCEPlainChallengeMethodProvider
 	}
 }
 
@@ -84,20 +84,9 @@ func (c *Handler) validate(ctx context.Context, challenge, method string, client
 	// "invalid_request".  The "error_description" or the response of
 	// "error_uri" SHOULD explain the nature of error, e.g., transform
 	// algorithm not supported.
-	switch method {
-	case "S256":
-		break
-	case "plain":
-		fallthrough
-	case "":
-		if !c.Config.GetEnablePKCEPlainChallengeMethod(ctx) {
-			return errorsx.WithStack(fosite.ErrInvalidRequest.
-				WithHint("Clients must use code_challenge_method=S256, plain is not allowed.").
-				WithDebug("The server is configured in a way that enforces PKCE S256 as challenge method for clients."))
-		}
-	default:
+	if method != "S512" {
 		return errorsx.WithStack(fosite.ErrInvalidRequest.
-			WithHint("The code_challenge_method is not supported, use S256 instead."))
+			WithHint("Clients must use code_challenge_method=S512 (draft-skokan-oauth-additional-hashes-04); S256 and plain are not allowed."))
 	}
 	return nil
 }
@@ -183,48 +172,17 @@ func (c *Handler) HandleTokenEndpointRequest(ctx context.Context, request fosite
 			WithHint("The PKCE code verifier was provided but the code challenge was absent from the authorization request."))
 	}
 
-	// Upon receipt of the request at the token endpoint, the server
-	// verifies it by calculating the code challenge from the received
-	// "code_verifier" and comparing it with the previously associated
-	// "code_challenge", after first transforming it according to the
-	// "code_challenge_method" method specified by the client.
-	//
-	// 	If the "code_challenge_method" from Section 4.3 was "S256", the
-	// received "code_verifier" is hashed by SHA-256, base64url-encoded, and
-	// then compared to the "code_challenge", i.e.:
-	//
-	// BASE64URL-ENCODE(SHA256(ASCII(code_verifier))) == code_challenge
-	//
-	// If the "code_challenge_method" from Section 4.3 was "plain", they are
-	// compared directly, i.e.:
-	//
-	// code_verifier == code_challenge.
-	//
-	// 	If the values are equal, the token endpoint MUST continue processing
-	// as normal (as defined by OAuth 2.0 [RFC6749]).  If the values are not
-	// equal, an error response indicating "invalid_grant" as described in
-	// Section 5.2 of [RFC6749] MUST be returned.
-	switch method {
-	case "S256":
-		hash := sha256.New()
-		if _, err := hash.Write([]byte(verifier)); err != nil {
-			return errorsx.WithStack(fosite.ErrServerError.WithWrap(err).WithDebug(err.Error()))
-		}
-
-		if base64.RawURLEncoding.EncodeToString(hash.Sum([]byte{})) != challenge {
-			return errorsx.WithStack(fosite.ErrInvalidGrant.
-				WithHint("The PKCE code challenge did not match the code verifier."))
-		}
-		break
-	case "plain":
-		fallthrough
-	default:
-		if verifier != challenge {
-			return errorsx.WithStack(fosite.ErrInvalidGrant.
-				WithHint("The PKCE code challenge did not match the code verifier."))
-		}
+	// S512: BASE64URL-ENCODE(SHA512(ASCII(code_verifier))) == code_challenge.
+	if method != "S512" {
+		return errorsx.WithStack(fosite.ErrInvalidGrant.
+			WithHint("The PKCE code challenge method must be S512."))
 	}
-
+	sum := sha512.Sum512([]byte(verifier))
+	want := base64.RawURLEncoding.EncodeToString(sum[:])
+	if subtle.ConstantTimeCompare([]byte(want), []byte(challenge)) != 1 {
+		return errorsx.WithStack(fosite.ErrInvalidGrant.
+			WithHint("The PKCE code challenge did not match the code verifier."))
+	}
 	return nil
 }
 

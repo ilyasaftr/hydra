@@ -25,7 +25,7 @@ func TestDPoPNonceMintVerify(t *testing.T) {
 	skew := 5 * time.Second
 
 	nonce := MintDPoPNonce(secret, htu, now)
-	assert.True(t, strings.HasPrefix(nonce, "v1."))
+	assert.True(t, strings.HasPrefix(nonce, "v2."))
 	assert.True(t, VerifyDPoPNonce([][]byte{secret}, nonce, htu, now, lifetime, skew))
 	// Reusable for the whole lifetime, boundary inclusive.
 	assert.True(t, VerifyDPoPNonce([][]byte{secret}, nonce, htu, now.Add(119*time.Second), lifetime, skew))
@@ -44,11 +44,11 @@ func TestDPoPNonceMintVerify(t *testing.T) {
 	for _, bad := range []string{
 		"",
 		"nonce",
-		"v2." + strings.SplitN(nonce, ".", 2)[1],
+		"v1." + strings.SplitN(nonce, ".", 2)[1],
 		nonce + "x",
 		strings.Replace(nonce, ".1800000000.", ".1800000001.", 1),
-		"v1.notanumber." + strings.Split(nonce, ".")[2],
-		"v1.01800000000." + strings.Split(nonce, ".")[2],
+		"v2.notanumber." + strings.Split(nonce, ".")[2],
+		"v2.01800000000." + strings.Split(nonce, ".")[2],
 	} {
 		assert.False(t, VerifyDPoPNonce([][]byte{secret}, bad, htu, now, lifetime, skew), bad)
 	}

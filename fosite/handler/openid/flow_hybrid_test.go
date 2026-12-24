@@ -28,7 +28,7 @@ import (
 )
 
 var hmacStrategy = &compose.CommonStrategyProvider{CoreStrategy: oauth2.NewHMACSHAStrategy(
-	&hmac.HMACStrategy{Config: &fosite.Config{GlobalSecret: []byte("some-super-cool-secret-that-nobody-knows-nobody-knows")}},
+	&hmac.HMACStrategy{Config: &fosite.Config{GlobalSecret: []byte("some-super-cool-secret-that-nobody-knows-some-super-cool-secret-0123456789-nobody-knows")}},
 	nil,
 )}
 
@@ -45,7 +45,7 @@ func makeOpenIDConnectHybridHandler(minParameterEntropy int) openid.OpenIDConnec
 		strategy: openid.DefaultStrategy{
 			Signer: &jwt.DefaultSigner{
 				GetPrivateKey: func(_ context.Context) (interface{}, error) {
-					return gen.MustRSAKey(), nil
+					return gen.MustMLDSA87Key(), nil
 				},
 			},
 			Config: &fosite.Config{

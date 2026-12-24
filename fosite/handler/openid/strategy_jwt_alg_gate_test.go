@@ -6,8 +6,6 @@ package openid_test
 import (
 	"context"
 	"crypto/mldsa"
-	"crypto/rand"
-	"crypto/rsa"
 	"encoding/base64"
 	"encoding/json"
 	"strings"
@@ -42,13 +40,10 @@ type algGateSigner struct {
 
 func newAlgGateSigner(t *testing.T) *algGateSigner {
 	t.Helper()
-	rsaKey, err := rsa.GenerateKey(rand.Reader, 2048)
-	require.NoError(t, err)
-	mldsaKey, err := mldsa.GenerateKey(mldsa.MLDSA44())
+	mldsaKey, err := mldsa.GenerateKey(mldsa.MLDSA87())
 	require.NoError(t, err)
 	s := &algGateSigner{keys: map[string]*jose.JSONWebKey{
-		"RS256":     {Key: rsaKey, KeyID: "rsa-1", Algorithm: "RS256", Use: "sig"},
-		"ML-DSA-44": {Key: mldsaKey, KeyID: "mldsa-1", Algorithm: "ML-DSA-44", Use: "sig"},
+		"ML-DSA-87": {Key: mldsaKey, KeyID: "mldsa-1", Algorithm: "ML-DSA-87", Use: "sig"},
 	}}
 	s.DefaultSigner = &jwt.DefaultSigner{
 		GetPrivateKey: func(ctx context.Context) (interface{}, error) {
@@ -74,14 +69,14 @@ func idTokenHeader(t *testing.T, token string) map[string]any {
 	return header
 }
 
-func TestGenerateIDToken_RPReadinessGate(t *testing.T) {
+func TestGenerateIDToken_MLDSA87Only(t *testing.T) {
 	strategy := &openid.DefaultStrategy{
 		Signer: newAlgGateSigner(t),
 		Config: &algGateConfig{
 			Config: fosite.Config{MinParameterEntropy: fosite.MinParameterEntropy},
 			signing: fosite.IDTokenSigningConfig{
-				AllowedAlgorithms: []string{"RS256", "ML-DSA-44"},
-				DefaultAlgorithm:  "RS256",
+				AllowedAlgorithms: []string{"ML-DSA-87"},
+				DefaultAlgorithm:  "ML-DSA-87",
 			},
 		},
 	}
@@ -105,25 +100,27 @@ func TestGenerateIDToken_RPReadinessGate(t *testing.T) {
 		return strategy.GenerateIDToken(t.Context(), time.Hour, req)
 	}
 
-	t.Run("client that advertised ML-DSA-44 gets ML-DSA-44", func(t *testing.T) {
-		token, err := generate(t, "ML-DSA-44")
+	t.Run("client that advertised ML-DSA-87 gets ML-DSA-87", func(t *testing.T) {
+		token, err := generate(t, "ML-DSA-87")
 		require.NoError(t, err)
 		header := idTokenHeader(t, token)
-		assert.Equal(t, "ML-DSA-44", header["alg"])
+		assert.Equal(t, "ML-DSA-87", header["alg"])
 		assert.Equal(t, "mldsa-1", header["kid"])
 	})
 
-	t.Run("client that advertised nothing gets RS256 default", func(t *testing.T) {
+	t.Run("client that advertised nothing gets ML-DSA-87", func(t *testing.T) {
 		token, err := generate(t, "")
 		require.NoError(t, err)
 		header := idTokenHeader(t, token)
-		assert.Equal(t, "RS256", header["alg"])
-		assert.Equal(t, "rsa-1", header["kid"])
+		assert.Equal(t, "ML-DSA-87", header["alg"])
+		assert.Equal(t, "mldsa-1", header["kid"])
 	})
 
-	t.Run("advertised algorithm outside allowlist fails closed", func(t *testing.T) {
-		_, err := generate(t, "ES256")
-		require.Error(t, err)
-		assert.Contains(t, fosite.ErrorToRFC6749Error(err).HintField, "not allowed")
-	})
+	// Middle-tier and classical algorithms fail closed.
+	for _, alg := range []string{"ML-DSA-44", "ML-DSA-65", "RS256", "ES256", "none"} {
+		t.Run("advertised "+alg+" fails closed", func(t *testing.T) {
+			_, err := generate(t, alg)
+			require.Error(t, err)
+		})
+	}
 }

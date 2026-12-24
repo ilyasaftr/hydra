@@ -26,7 +26,7 @@ func TestGenerateFailsWithShortCredentials(t *testing.T) {
 func TestGenerate(t *testing.T) {
 	ctx := context.Background()
 	config := &fosite.Config{
-		GlobalSecret: []byte("1234567890123456789012345678901234567890"),
+		GlobalSecret: []byte("1234567890123456789012345678901234567890123456789012345678901234567890"),
 	}
 	cg := HMACStrategy{Config: config}
 
@@ -68,7 +68,7 @@ func TestSignature(t *testing.T) {
 
 func TestValidateSignatureRejects(t *testing.T) {
 	cg := HMACStrategy{
-		Config: &fosite.Config{GlobalSecret: []byte("1234567890123456789012345678901234567890")},
+		Config: &fosite.Config{GlobalSecret: []byte("1234567890123456789012345678901234567890123456789012345678901234567890")},
 	}
 	for k, c := range []string{
 		"",
@@ -89,12 +89,12 @@ func TestValidateSignatureRejects(t *testing.T) {
 
 func TestValidateWithRotatedKey(t *testing.T) {
 	ctx := context.Background()
-	oldGlobalSecret := []byte("1234567890123456789012345678901234567890")
+	oldGlobalSecret := []byte("1234567890123456789012345678901234567890123456789012345678901234567890")
 	old := HMACStrategy{Config: &fosite.Config{GlobalSecret: oldGlobalSecret}}
 	now := HMACStrategy{Config: &fosite.Config{
-		GlobalSecret: []byte("0000000090123456789012345678901234567890"),
+		GlobalSecret: []byte("0000000090123456789012345678901234567890123456789012345678901234567890"),
 		RotatedGlobalSecrets: [][]byte{
-			[]byte("abcdefgh90123456789012345678901234567890"),
+			[]byte("abcdefgh90123456789012345678901234567890123456789012345678901234567890"),
 			oldGlobalSecret,
 		},
 	}}
@@ -108,10 +108,10 @@ func TestValidateWithRotatedKey(t *testing.T) {
 
 func TestValidateWithRotatedKeyInvalid(t *testing.T) {
 	ctx := context.Background()
-	oldGlobalSecret := []byte("1234567890123456789012345678901234567890")
+	oldGlobalSecret := []byte("1234567890123456789012345678901234567890123456789012345678901234567890")
 	old := HMACStrategy{Config: &fosite.Config{GlobalSecret: oldGlobalSecret}}
 	now := HMACStrategy{Config: &fosite.Config{
-		GlobalSecret: []byte("0000000090123456789012345678901234567890"),
+		GlobalSecret: []byte("0000000090123456789012345678901234567890123456789012345678901234567890"),
 		RotatedGlobalSecrets: [][]byte{
 			[]byte("abcdefgh90123456789012345678901"),
 			oldGlobalSecret,
@@ -121,14 +121,14 @@ func TestValidateWithRotatedKeyInvalid(t *testing.T) {
 	token, _, err := old.Generate(ctx)
 	require.NoError(t, err)
 
-	require.EqualError(t, now.Validate(ctx, token), "secret for signing HMAC-SHA512/256 is expected to be 32 byte long, got 31 byte")
+	require.EqualError(t, now.Validate(ctx, token), "secret for signing HMAC-SHA-512 is expected to be at least 64 bytes long, got 31 byte")
 
-	require.EqualError(t, (&HMACStrategy{Config: &fosite.Config{}}).Validate(ctx, token), "a secret for signing HMAC-SHA512/256 is expected to be defined, but none were")
+	require.EqualError(t, (&HMACStrategy{Config: &fosite.Config{}}).Validate(ctx, token), "a secret for signing HMAC-SHA-512 is expected to be defined, but none were")
 }
 
 func TestCustomHMAC(t *testing.T) {
 	ctx := context.Background()
-	globalSecret := []byte("1234567890123456789012345678901234567890")
+	globalSecret := []byte("1234567890123456789012345678901234567890123456789012345678901234567890")
 	defaultHasher := HMACStrategy{Config: &fosite.Config{
 		GlobalSecret: globalSecret,
 	}}
@@ -137,19 +137,20 @@ func TestCustomHMAC(t *testing.T) {
 		HMACHasher:   sha512.New,
 	}}
 
+	// The default hasher is HMAC-SHA-512, so both strategies agree.
 	token, _, err := defaultHasher.Generate(ctx)
 	require.NoError(t, err)
-	require.ErrorIs(t, sha512Hasher.Validate(ctx, token), fosite.ErrTokenSignatureMismatch)
+	require.NoError(t, sha512Hasher.Validate(ctx, token))
 
 	token512, _, err := sha512Hasher.Generate(ctx)
 	require.NoError(t, err)
 	require.NoError(t, sha512Hasher.Validate(ctx, token512))
-	require.ErrorIs(t, defaultHasher.Validate(ctx, token512), fosite.ErrTokenSignatureMismatch)
+	require.NoError(t, defaultHasher.Validate(ctx, token512))
 }
 
 func TestGenerateFromString(t *testing.T) {
 	cg := HMACStrategy{Config: &fosite.Config{
-		GlobalSecret: []byte("1234567890123456789012345678901234567890")},
+		GlobalSecret: []byte("1234567890123456789012345678901234567890123456789012345678901234567890")},
 	}
 	for _, c := range []struct {
 		text string
@@ -157,19 +158,19 @@ func TestGenerateFromString(t *testing.T) {
 	}{
 		{
 			text: "",
-			hash: "-n7EqD-bXkY3yYMH-ctEAGV8XLkU7Y6Bo6pbyT1agGA",
+			hash: "ybHhFvZ1C-qmK46Dl8vi-Q6rvQKVZj-WxOdTYOOixh48E2ZRvV0MoIwDKso60oVzqwkCc20216Gi5jOkMsW3zA",
 		},
 		{
 			text: " ",
-			hash: "zXJvonHTNSOOGj_QKl4RpIX_zXgD2YfXUfwuDKaTTIg",
+			hash: "RvtoHBb5Yq_gJM-wtwDLKG88Oy49UieMuKEqwkf1qZ6pkKXnz35cA6WKs_dCID5XDmw6FPAAO4kxddekYvzwvA",
 		},
 		{
 			text: "Test",
-			hash: "TMeEaHS-cDC2nijiesCNtsOyBqHHtzWqAcWvceQT50g",
+			hash: "iJXl8UtQcK6Tw3E2aKL6iIE7sHkY1NBbfjsyERgF9ZfqTprWRnQOunIhI-5PpR798yIsrKw-3YhlbpbnJgZLcQ",
 		},
 		{
 			text: "AnotherTest1234",
-			hash: "zHYDOZGjzhVjx5r8RlBhpnJemX5JxEEBUjVT01n3IFM",
+			hash: "cTjwWHYGYTwIDCtUuGERByP-GettvzSPJkF1OrlSK2I2BtdG8Zyh66GqP2QrNjCLec5Lk2SKCKIPZAYGVpfKyg",
 		},
 	} {
 		hash, _ := cg.GenerateHMACForString(context.Background(), c.text)

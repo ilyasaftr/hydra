@@ -52,12 +52,6 @@ func (p *DefaultProvider) GetRotatedGlobalSecrets(ctx context.Context) ([][]byte
 	return rotated, nil
 }
 
-var _ fosite.BCryptCostProvider = (*DefaultProvider)(nil)
-
-func (p *DefaultProvider) GetBCryptCost(ctx context.Context) int {
-	return p.getProvider(ctx).IntF(KeyBCryptCost, 10)
-}
-
 var _ fosite.AccessTokenLifespanProvider = (*DefaultProvider)(nil)
 
 func (p *DefaultProvider) GetAccessTokenLifespan(ctx context.Context) time.Duration {
@@ -123,17 +117,9 @@ var (
 	_ fosite.IDTokenSigningConfigProvider      = (*DefaultProvider)(nil)
 )
 
-// GetIDTokenSigningConfig reads the oauth2.id_token_signing.* block:
-// the relying-party readiness gate for ID-token signing algorithms.
-// A client receives ID tokens signed with the algorithm it
-// advertised in id_token_signed_response_alg; clients that
-// advertised nothing get default_algorithm (RS256 per OpenID
-// Connect Dynamic Client Registration, so third-party relying
-// parties that cannot verify ML-DSA keep working until they opt
-// in). allowed_algorithms is the operator allowlist and the
-// crypto-agility flip: removing an algorithm stops issuing it to
-// every client. Issuance fails closed when the resolved algorithm
-// is not allowed or no signing key for it exists.
+// GetIDTokenSigningConfig reads the oauth2.id_token_signing.*
+// block. Only ML-DSA-87 is supported; any other configured or
+// client-advertised algorithm fails closed at issuance.
 func (p *DefaultProvider) GetIDTokenSigningConfig(ctx context.Context) fosite.IDTokenSigningConfig {
 	provider := p.getProvider(ctx)
 	def := fosite.DefaultIDTokenSigningConfig()
@@ -150,7 +136,7 @@ func (p *DefaultProvider) GetIDTokenSigningConfig(ctx context.Context) fosite.ID
 // GetDPoPConfig reads the oauth2.dpop.* block. Defaults match
 // fosite.DefaultDPoPConfig: enabled (Klawu divergence from upstream's
 // false, because dpop_required_clients binding is always-on here),
-// allowed_algorithms [ML-DSA-44] (the only algorithm this build
+// allowed_algorithms [ML-DSA-87] (the only algorithm this build
 // verifies), proof_max_age 60s, proof_max_skew 5s, replay_protection
 // jti, nonce_lifetime 2m (only used in nonce mode). The 5s skew
 // matches upstream; the CLI signs with its local

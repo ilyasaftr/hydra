@@ -22,7 +22,7 @@ func NewCreateJWKSCmd() *cobra.Command {
 		Use:     "jwk <set-id> [<key-id>]",
 		Aliases: []string{"jwks"},
 		Args:    cobra.RangeArgs(1, 2),
-		Example: `{{ .CommandPath }} <my-jwk-set> --alg RS256 --use sig`,
+		Example: `{{ .CommandPath }} <my-jwk-set> --alg ML-DSA-87 --use sig`,
 		Short:   "Create a JSON Web Key Set with a JSON Web Key",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			cmd.CommandPath()
@@ -58,7 +58,7 @@ func NewCreateJWKSCmd() *cobra.Command {
 		},
 	}
 
-	cmd.Flags().String(alg, "RS256", "The algorithm to be used to generated they key. Supports: RS256, RS512, ES256, ES512, EdDSA, ML-DSA-44, ML-DSA-65, ML-DSA-87")
+	cmd.Flags().String(alg, "ML-DSA-87", "The algorithm to be used to generate the key. Supports: ML-DSA-87")
 	cmd.Flags().String(use, "sig", "The intended use of this key. Supports: sig, enc")
 	cmd.Flags().Bool("public", false, "Only return public keys")
 	return cmd

@@ -207,16 +207,16 @@ func TestCustomClaimsInSession(t *testing.T) {
 		name: "dpop cnf top level without allowed claim, mirrored",
 		extra: map[string]any{
 			"foo": "bar",
-			"cnf": map[string]any{"jkt": "thumbprint"},
+			"cnf": map[string]any{"jkt#S512": "thumbprint"},
 		},
 		mirrorTopLevelClaims: true,
 		expectedClaims: map[string]any{
 			"sub": "alice",
 			"iss": "hydra.localhost",
-			"cnf": map[string]any{"jkt": "thumbprint"},
+			"cnf": map[string]any{"jkt#S512": "thumbprint"},
 			"ext": map[string]any{
 				"foo": "bar",
-				"cnf": map[string]any{"jkt": "thumbprint"},
+				"cnf": map[string]any{"jkt#S512": "thumbprint"},
 			},
 		},
 		expectNotSet: []string{"foo"},
@@ -224,35 +224,35 @@ func TestCustomClaimsInSession(t *testing.T) {
 		name: "dpop cnf top level without allowed claim, no mirror no preserve",
 		extra: map[string]any{
 			"foo": "bar",
-			"cnf": map[string]any{"jkt": "thumbprint"},
+			"cnf": map[string]any{"jkt#S512": "thumbprint"},
 		},
 		mirrorTopLevelClaims: false,
 		preserveExtClaims:    false,
 		expectedClaims: map[string]any{
 			"sub": "alice",
 			"iss": "hydra.localhost",
-			"cnf": map[string]any{"jkt": "thumbprint"},
+			"cnf": map[string]any{"jkt#S512": "thumbprint"},
 		},
 		expectNotSet: []string{"ext", "foo"},
 	}, {
 		name: "dpop cnf top level without allowed claim, preserve ext",
 		extra: map[string]any{
-			"cnf": map[string]any{"jkt": "thumbprint"},
+			"cnf": map[string]any{"jkt#S512": "thumbprint"},
 		},
 		mirrorTopLevelClaims: false,
 		preserveExtClaims:    true,
 		expectedClaims: map[string]any{
 			"sub": "alice",
 			"iss": "hydra.localhost",
-			"cnf": map[string]any{"jkt": "thumbprint"},
+			"cnf": map[string]any{"jkt#S512": "thumbprint"},
 			"ext": map[string]any{
-				"cnf": map[string]any{"jkt": "thumbprint"},
+				"cnf": map[string]any{"jkt#S512": "thumbprint"},
 			},
 		},
 	}, {
-		name: "empty cnf jkt is not promoted",
+		name: "empty cnf jkt#S512 is not promoted",
 		extra: map[string]any{
-			"cnf": map[string]any{"jkt": ""},
+			"cnf": map[string]any{"jkt#S512": ""},
 		},
 		mirrorTopLevelClaims: false,
 		preserveExtClaims:    false,

@@ -19,13 +19,13 @@ func TestDeviceInitiationContext(t *testing.T) {
 	request := fosite.NewDeviceRequest()
 	request.RequestedAt = initiatedAt
 	request.Form = url.Values{
-		fosite.DPoPJKTFormParameter:            {"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQ"},
+		fosite.DPoPJKTFormParameter:            {"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyzABCDEFGH"},
 		fosite.DeviceInitiationIPFormParameter: {"203.0.113.7"},
 	}
 
 	initiation := deviceInitiationContext(request)
 	require.NotNil(t, initiation)
-	assert.Equal(t, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQ", initiation.DPoPJKT)
+	assert.Equal(t, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyzABCDEFGH", initiation.DPoPJKT)
 	assert.Equal(t, "203.0.113.7", initiation.InitiationIP)
 	assert.True(t, initiatedAt.Equal(initiation.InitiatedAt))
 }

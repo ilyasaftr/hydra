@@ -4,7 +4,7 @@
 package consent
 
 import (
-	"crypto/sha256"
+	"crypto/sha512"
 	"fmt"
 	"net/url"
 
@@ -15,7 +15,7 @@ import (
 )
 
 func pairwiseObfuscate(salt, subject string, client *client.Client) (string, error) {
-	// sub = SHA-256 ( sector_identifier || local_account_id || salt ).
+	// sub = SHA-512 ( sector_identifier || local_account_id || salt ).
 	var id string
 	if len(client.SectorIdentifierURI) == 0 && len(client.RedirectURIs) > 1 {
 		return "", errors.WithStack(fosite.ErrInvalidRequest.WithHintf("OAuth 2.0 Client %s has multiple redirect_uris but no sector_identifier_uri was set which is not allowed when performing using subject type pairwise. Please reconfigure the OAuth 2.0 client properly.", client.GetID()))
@@ -30,9 +30,9 @@ func pairwiseObfuscate(salt, subject string, client *client.Client) (string, err
 		}
 		id = redirectURL.Host
 	}
-	h := sha256.New()
+	h := sha512.New()
 	h.Write([]byte(id))
 	h.Write([]byte(subject))
 	h.Write([]byte(salt))
-	return fmt.Sprintf("%x", h.Sum(make([]byte, 0, sha256.Size))), nil
+	return fmt.Sprintf("%x", h.Sum(make([]byte, 0, sha512.Size))), nil
 }

@@ -163,10 +163,6 @@ func (c *Config) GetSanitationWhiteList(context.Context) []string {
 	return []string{"code", "redirect_uri", fosite.DPoPJKTFormParameter, fosite.DeviceInitiationIPFormParameter}
 }
 
-func (c *Config) GetEnablePKCEPlainChallengeMethod(context.Context) bool {
-	return false
-}
-
 func (c *Config) GetDisableRefreshTokenValidation(context.Context) bool {
 	return false
 }
@@ -206,7 +202,7 @@ func (c *Config) GetTokenEntropy(context.Context) int {
 }
 
 func (c *Config) GetHMACHasher(context.Context) func() hash.Hash {
-	return sha512.New512_256
+	return sha512.New
 }
 
 func (c *Config) GetIDTokenIssuer(ctx context.Context) string {

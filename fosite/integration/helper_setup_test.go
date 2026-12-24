@@ -6,8 +6,7 @@ package integration_test
 import (
 	"context"
 	"crypto"
-	"crypto/rand"
-	"crypto/rsa"
+	"crypto/mldsa"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -46,15 +45,15 @@ const (
 )
 
 var (
-	firstPrivateKey, _  = rsa.GenerateKey(rand.Reader, 2048)
-	secondPrivateKey, _ = rsa.GenerateKey(rand.Reader, 2048)
+	firstPrivateKey, _  = mldsa.GenerateKey(mldsa.MLDSA87())
+	secondPrivateKey, _ = mldsa.GenerateKey(mldsa.MLDSA87())
 )
 
 var fositeStore = &storage.MemoryStore{
 	Clients: map[string]fosite.Client{
 		"my-client": &fosite.DefaultClient{
 			ID:            "my-client",
-			Secret:        []byte(`$2a$10$IxMdI6d.LIRZPpSfEwNoeu4rY3FhDREsxFJXikcgdRRAStxUlsuEO`), // = "foobar"
+			Secret:        []byte(`$pbkdf2-sha512$i=210000,l=64$a2xhd3UtZXhhbXBsZS0wMQ$gD/i77rPfogwtUffZ0y3E6YOVUPntyD7xJ5+EWbAoIUEsCfcSbAw2Hu68Pp1luhLagZdH/8n6hoxqbkGqtHo9w`), // = "foobar"
 			RedirectURIs:  []string{"http://localhost:3846/callback"},
 			ResponseTypes: []string{"id_token", "code", "token", "token code", "id_token code", "token id_token", "token code id_token"},
 			GrantTypes:    []string{"implicit", "refresh_token", "authorization_code", "password", "client_credentials", "urn:ietf:params:oauth:grant-type:device_code"},
@@ -64,8 +63,8 @@ var fositeStore = &storage.MemoryStore{
 		"custom-lifespan-client": &fosite.DefaultClientWithCustomTokenLifespans{
 			DefaultClient: &fosite.DefaultClient{
 				ID:             "custom-lifespan-client",
-				Secret:         []byte(`$2a$10$IxMdI6d.LIRZPpSfEwNoeu4rY3FhDREsxFJXikcgdRRAStxUlsuEO`),            // = "foobar"
-				RotatedSecrets: [][]byte{[]byte(`$2y$10$X51gLxUQJ.hGw1epgHTE5u0bt64xM0COU7K9iAp.OFg8p2pUd.1zC `)}, // = "foobaz",
+				Secret:         []byte(`$pbkdf2-sha512$i=210000,l=64$a2xhd3UtZXhhbXBsZS0wMQ$gD/i77rPfogwtUffZ0y3E6YOVUPntyD7xJ5+EWbAoIUEsCfcSbAw2Hu68Pp1luhLagZdH/8n6hoxqbkGqtHo9w`),           // = "foobar"
+				RotatedSecrets: [][]byte{[]byte(`$pbkdf2-sha512$i=210000,l=64$a2xhd3UtZXhhbXBsZS0wMw$HpxfSvQ/b+20f2YvUhoBcZrwzcdYtjdg96ZeA7xVGn82hicfTOLVFEr8Ms2e41Twmmcq0krlswlqSUqrMxjBLg`)}, // = "foobaz",
 				RedirectURIs:   []string{"http://localhost:3846/callback"},
 				ResponseTypes:  []string{"id_token", "code", "token", "id_token token", "code id_token", "code token", "code id_token token"},
 				GrantTypes:     []string{"implicit", "refresh_token", "authorization_code", "password", "client_credentials"},
@@ -85,7 +84,7 @@ var fositeStore = &storage.MemoryStore{
 		},
 		"device-client": &fosite.DefaultClient{
 			ID:         "device-client",
-			Secret:     []byte(`$2a$10$IxMdI6d.LIRZPpSfEwNoeu4rY3FhDREsxFJXikcgdRRAStxUlsuEO`), // = "foobar"
+			Secret:     []byte(`$pbkdf2-sha512$i=210000,l=64$a2xhd3UtZXhhbXBsZS0wMQ$gD/i77rPfogwtUffZ0y3E6YOVUPntyD7xJ5+EWbAoIUEsCfcSbAw2Hu68Pp1luhLagZdH/8n6hoxqbkGqtHo9w`), // = "foobar"
 			GrantTypes: []string{"urn:ietf:params:oauth:grant-type:device_code", "refresh_token"},
 			Scopes:     []string{"fosite", "offline", "openid"},
 			Audience:   []string{tokenURL},
@@ -103,14 +102,14 @@ var fositeStore = &storage.MemoryStore{
 			firstJWTBearerIssuer,
 			firstJWTBearerSubject,
 			firstKeyID,
-			firstPrivateKey.Public(),
+			firstPrivateKey.PublicKey(),
 			[]string{"fosite", "gitlab", "example.com", "docker"},
 		),
 		secondJWTBearerIssuer: createIssuerPublicKey(
 			secondJWTBearerIssuer,
 			secondJWTBearerSubject,
 			secondKeyID,
-			secondPrivateKey.Public(),
+			secondPrivateKey.PublicKey(),
 			[]string{"fosite"},
 		),
 	},
@@ -146,7 +145,7 @@ func createIssuerPublicKey(issuer, subject, keyID string, key crypto.PublicKey, 
 					keyID: {
 						Key: &jose.JSONWebKey{
 							Key:       key,
-							Algorithm: string(jose.RS256),
+							Algorithm: string(jose.MLDSA87),
 							Use:       "sig",
 							KeyID:     keyID,
 						},
@@ -186,11 +185,11 @@ func newJWTBearerAppClient(ts *httptest.Server) *clients.JWTBearer {
 }
 
 var (
-	defaultConfig = &fosite.Config{AccessTokenLifespan: accessTokenLifespan, AuthorizeCodeLifespan: authCodeLifespan}
-	defaultRSAKey = gen.MustRSAKey()
-	defaultSigner = &jwt.DefaultSigner{GetPrivateKey: func(ctx context.Context) (interface{}, error) { return defaultRSAKey, nil }}
-	hmacStrategy  = oauth2.NewHMACSHAStrategy(
-		&hmac.HMACStrategy{Config: &fosite.Config{GlobalSecret: []byte("some-super-cool-secret-that-nobody-knows")}},
+	defaultConfig   = &fosite.Config{AccessTokenLifespan: accessTokenLifespan, AuthorizeCodeLifespan: authCodeLifespan}
+	defaultMLDSAKey = gen.MustMLDSA87Key()
+	defaultSigner   = &jwt.DefaultSigner{GetPrivateKey: func(ctx context.Context) (interface{}, error) { return defaultMLDSAKey, nil }}
+	hmacStrategy    = oauth2.NewHMACSHAStrategy(
+		&hmac.HMACStrategy{Config: &fosite.Config{GlobalSecret: []byte("some-super-cool-secret-that-nobody-knows-some-super-cool-secret-0123456789")}},
 		defaultConfig,
 	)
 	hmacStrategyProvider = &compose.CommonStrategyProvider{CoreStrategy: hmacStrategy, Signer: defaultSigner}

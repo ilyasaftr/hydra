@@ -138,7 +138,8 @@ Cypress.Commands.add(
     } = {},
   ) => {
     const run = (client) => {
-      const codeChallenge = "QeNVR-BHuB6I2d0HycQzp2qUNNKi_-5QoR4fQSifLH0"
+      const codeChallenge =
+        "8v0dQH_9hn_fEKOYxQzL-j2VqG0G_wOoRrYDp8f1hrts0Hd4O16Y3KjF5nH-afTL4ac-SUDfWccFW3GGikIcqg"
       const codeVerifier =
         "ZmRrenFxZ3pid3A0T0xqY29falJNUS5lWlY4SDBxS182U21uQkhjZ3UuOXpnd3NOak56d2lLMTVYemNNdHdNdlE5TW03WC1RZUlaM0N5R2FhdGRpNW1oVGhjbzVuRFBD"
       const state = prng()
@@ -150,7 +151,7 @@ Cypress.Commands.add(
       authURL.searchParams.set("scope", client.scope)
       authURL.searchParams.set("state", state)
       authURL.searchParams.set("code_challenge", codeChallenge)
-      authURL.searchParams.set("code_challenge_method", "S256")
+      authURL.searchParams.set("code_challenge_method", "S512")
 
       cy.window().then((win) => {
         return win.open(authURL, "_self")

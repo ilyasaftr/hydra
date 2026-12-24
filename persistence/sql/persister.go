@@ -41,7 +41,7 @@ type (
 	Dependencies interface {
 		ClientHasher() fosite.Hasher
 		KeyCipher() *aead.AESGCM
-		FlowCipher() *aead.XChaCha20Poly1305
+		FlowCipher() *aead.AESGCM
 		Kratos() kratos.Client
 		contextx.Provider
 		logrusx.Provider

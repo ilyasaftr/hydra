@@ -15,6 +15,7 @@ COPY internal/httpclient/go.* ./internal/httpclient/
 RUN go mod download
 
 COPY . .
+ENV GOFIPS140=v1.26.0
 RUN go build -ldflags="-extldflags=-static" -o /usr/bin/hydra
 
 #########################

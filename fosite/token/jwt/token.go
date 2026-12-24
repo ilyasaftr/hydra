@@ -4,8 +4,6 @@
 package jwt
 
 import (
-	"encoding/base64"
-	"encoding/json"
 	"fmt"
 	"reflect"
 
@@ -29,25 +27,11 @@ type Token struct {
 }
 
 const (
-	SigningMethodNone = jose.SignatureAlgorithm("none")
-	// This key should be use to correctly sign and verify alg:none JWT tokens
-	UnsafeAllowNoneSignatureType unsafeNoneMagicConstant = "none signing method allowed"
-
 	JWTHeaderType      = jose.HeaderKey("typ")
 	JWTHeaderTypeValue = "JWT"
 )
 
-var supportedSignatureAlgorithms = []jose.SignatureAlgorithm{
-	jose.HS256, jose.HS384, jose.HS512,
-	jose.RS256, jose.RS384, jose.RS512,
-	jose.PS256, jose.PS384, jose.PS512,
-	jose.ES256, jose.ES384, jose.ES512,
-	jose.EdDSA,
-	jose.MLDSA44, jose.MLDSA65, jose.MLDSA87,
-	SigningMethodNone,
-}
-
-type unsafeNoneMagicConstant string
+var supportedSignatureAlgorithms = []jose.SignatureAlgorithm{jose.MLDSA87}
 
 // Valid informs if the token was verified against a given verification key
 // and claims are valid
@@ -87,10 +71,8 @@ func (t *Token) toJoseHeader() map[jose.HeaderKey]interface{} {
 //
 // > Get the complete, signed token
 func (t *Token) SignedString(k interface{}) (rawToken string, err error) {
-	if _, ok := k.(unsafeNoneMagicConstant); ok {
-		rawToken, err = unsignedToken(t)
-		return
-
+	if t.Method != jose.MLDSA87 {
+		return "", fmt.Errorf("unsupported signing algorithm %q; only ML-DSA-87 is supported", t.Method)
 	}
 	var signer jose.Signer
 	key := jose.SigningKey{
@@ -115,24 +97,6 @@ func (t *Token) SignedString(k interface{}) (rawToken string, err error) {
 		return
 	}
 	return
-}
-
-func unsignedToken(t *Token) (string, error) {
-	t.Header["alg"] = "none"
-	if _, ok := t.Header[string(JWTHeaderType)]; !ok {
-		t.Header[string(JWTHeaderType)] = JWTHeaderTypeValue
-	}
-	hbytes, err := json.Marshal(&t.Header)
-	if err != nil {
-		return "", errorsx.WithStack(err)
-	}
-	bbytes, err := json.Marshal(&t.Claims)
-	if err != nil {
-		return "", errorsx.WithStack(err)
-	}
-	h := base64.RawURLEncoding.EncodeToString(hbytes)
-	b := base64.RawURLEncoding.EncodeToString(bbytes)
-	return fmt.Sprintf("%v.%v.", h, b), nil
 }
 
 func newToken(parsedToken *jwt.JSONWebToken, claims MapClaims) (*Token, error) {
@@ -219,12 +183,8 @@ func ParseWithClaims(rawToken string, claims MapClaims, keyFunc Keyfunc) (*Token
 	verificationKey = pointer(verificationKey)
 
 	// verify signature with returned key
-	_, validNoneKey := verificationKey.(*unsafeNoneMagicConstant)
-	isSignedToken := !(token.Method == SigningMethodNone && validNoneKey)
-	if isSignedToken {
-		if err := parsedToken.Claims(verificationKey, &claims); err != nil {
-			return token, &ValidationError{Errors: ValidationErrorSignatureInvalid, text: err.Error()}
-		}
+	if err := parsedToken.Claims(verificationKey, &claims); err != nil {
+		return token, &ValidationError{Errors: ValidationErrorSignatureInvalid, text: err.Error()}
 	}
 
 	// Validate claims

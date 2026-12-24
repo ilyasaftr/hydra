@@ -5,7 +5,7 @@ package dpop_test
 
 import (
 	"context"
-	"crypto/sha256"
+	"crypto/sha512"
 	"encoding/base64"
 	"net/url"
 	"testing"
@@ -18,7 +18,7 @@ import (
 )
 
 func validJKT() string {
-	sum := sha256.Sum256([]byte("test key"))
+	sum := sha512.Sum512([]byte("test key"))
 	return base64.RawURLEncoding.EncodeToString(sum[:])
 }
 
@@ -27,19 +27,19 @@ func TestValidJKT(t *testing.T) {
 	for _, tc := range []string{
 		"",
 		"short",
-		validJKT() + "x",      // 44 chars
-		validJKT()[:42],       // 42 chars
-		validJKT()[:42] + "=", // padded encoding is not canonical
-		validJKT()[:42] + "+", // standard base64 alphabet, not base64url
-		validJKT()[:42] + "/", // standard base64 alphabet, not base64url
-		"!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!", // 43 invalid chars
+		validJKT() + "x",      // 87 chars
+		validJKT()[:85],       // 85 chars
+		validJKT()[:85] + "=", // padded encoding is not canonical
+		validJKT()[:85] + "+", // standard base64 alphabet, not base64url
+		validJKT()[:85] + "/", // standard base64 alphabet, not base64url
+		"!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!", // 86 invalid chars
 	} {
 		assert.False(t, dpop.ValidJKT(tc), tc)
 	}
-	// A 43-char value whose last character carries non-zero padding bits
-	// is not the canonical encoding of its 32 bytes.
+	// An 86-char value whose last character carries non-zero padding bits
+	// is not the canonical encoding of its 64 bytes.
 	nonCanonical := []byte(validJKT())
-	nonCanonical[42] = 'B' // decodes to the same bytes as 'A' would, with padding bits set
+	nonCanonical[85] = 'B' // decodes to the same bytes as 'A' would, with padding bits set
 	if string(nonCanonical) != validJKT() {
 		assert.False(t, dpop.ValidJKT(string(nonCanonical)))
 	}
@@ -54,14 +54,17 @@ func TestValidateBindingParameter(t *testing.T) {
 		wantJKT  string
 		wantErr  bool
 	}{
-		{d: "opt-in", form: url.Values{"dpop_jkt": {jkt}}, wantJKT: jkt},
+		{d: "opt-in", form: url.Values{"dpop_jkt": {jkt}, "dpop_jkt_method": {"S512"}}, wantJKT: jkt},
+		{d: "jkt without method", form: url.Values{"dpop_jkt": {jkt}}, wantErr: true},
+		{d: "method without jkt", form: url.Values{"dpop_jkt_method": {"S512"}}, wantErr: true},
+		{d: "S256 method rejected", form: url.Values{"dpop_jkt": {jkt}, "dpop_jkt_method": {"S256"}}, wantErr: true},
 		{d: "unbound optional", form: url.Values{}},
-		{d: "required satisfied", form: url.Values{"dpop_jkt": {jkt}}, required: true, wantJKT: jkt},
+		{d: "required satisfied", form: url.Values{"dpop_jkt": {jkt}, "dpop_jkt_method": {"S512"}}, required: true, wantJKT: jkt},
 		{d: "required missing", form: url.Values{}, required: true, wantErr: true},
 		{d: "malformed", form: url.Values{"dpop_jkt": {"not-a-thumbprint"}}, wantErr: true},
 		{d: "empty value", form: url.Values{"dpop_jkt": {""}}, wantErr: true},
-		{d: "duplicate", form: url.Values{"dpop_jkt": {jkt, jkt}}, wantErr: true},
-		{d: "duplicate different", form: url.Values{"dpop_jkt": {jkt, validJKT()}}, required: true, wantErr: true},
+		{d: "duplicate", form: url.Values{"dpop_jkt": {jkt, jkt}, "dpop_jkt_method": {"S512"}}, wantErr: true},
+		{d: "duplicate different", form: url.Values{"dpop_jkt": {jkt, validJKT()}, "dpop_jkt_method": {"S512"}}, required: true, wantErr: true},
 	} {
 		t.Run(tc.d, func(t *testing.T) {
 			got, err := dpop.ValidateBindingParameter(tc.form, tc.required, "required hint")

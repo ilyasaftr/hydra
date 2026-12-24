@@ -25,7 +25,7 @@ type InternalRegistry interface {
 	Registry
 	client.Registry
 
-	FlowCipher() *aead.XChaCha20Poly1305
+	FlowCipher() *aead.AESGCM
 	OAuth2Storage() x.FositeStorer
 	OpenIDConnectRequestValidator() *openid.OpenIDConnectRequestValidator
 }

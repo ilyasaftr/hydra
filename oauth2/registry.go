@@ -28,7 +28,7 @@ type InternalRegistry interface {
 	x.Transactor
 	consent.Registry
 	Registry
-	FlowCipher() *aead.XChaCha20Poly1305
+	FlowCipher() *aead.AESGCM
 }
 
 type Registry interface {

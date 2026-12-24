@@ -1127,10 +1127,10 @@ func (h *Handler) acceptUserCodeRequest(w http.ResponseWriter, r *http.Request) 
 	})
 }
 
-// dpopJKTPattern matches a well-formed RFC 7638 SHA-256 thumbprint
-// (base64url, 43 chars). Only a well-formed bound thumbprint is shown
+// dpopJKTPattern matches a well-formed SHA-512 thumbprint (jkt#S512)
+// (base64url, 86 chars). Only a well-formed bound thumbprint is shown
 // on the consent screen; anything else is dropped rather than displayed.
-var dpopJKTPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{43}$`)
+var dpopJKTPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{86}$`)
 
 // deviceInitiationContext extracts the anti-phishing context recorded at
 // device authorization time from the stored user code request: the bound

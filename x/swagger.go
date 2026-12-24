@@ -27,7 +27,7 @@ type JSONWebKey struct {
 	// Resistant Name.  The "kty" value is a case-sensitive string.
 	//
 	// required: true
-	// example: RSA
+	// example: AKP
 	Kty string `json:"kty,omitempty"`
 
 	// The "kid" (key ID) parameter is used to match a specific key.  This
@@ -51,7 +51,7 @@ type JSONWebKey struct {
 	// Resistant Name.
 	//
 	// required: true
-	// example: RS256
+	// example: ML-DSA-87
 	Alg string `json:"alg,omitempty"`
 
 	// The "x5c" (X.509 certificate chain) parameter contains a chain of one
@@ -78,7 +78,7 @@ type JSONWebKey struct {
 	// example: 0A1FmpOWR91_RAWpqreWSavNaZb9nXeKiBo0DQGBz32DbqKqQ8S4aBJmbRhJcctjCLjain-ivut477tAUMmzJwVJDDq2MZFwC9Q-4VYZmFU4HJityQuSzHYe64RjN-E_NQ02TWhG3QGW6roq6c57c99rrUsETwJJiwS8M5p15Miuz53DaOjv-uqqFAFfywN5WkxHbraBcjHtMiQuyQbQqkCFh-oanHkwYNeytsNhTu2mQmwR5DR2roZ2nPiFjC6nsdk-A7E3S3wMzYYFw7jvbWWoYWo9vB40_MY2Y0FYQSqcDzcBIcq_0tnnasf3VW4Fdx6m80RzOb2Fsnln7vKXAQ
 	Q string `json:"q,omitempty"`
 
-	// example: P-256
+	// example: ML-DSA-87
 	Crv string `json:"crv,omitempty"`
 
 	// example: G4sPXkc6Ya9y8oJW9_ILj4xuppu0lzi_H7VTkS8xj5SdX3coE0oimYwxIi2emTAue0UOa5dpgFGyBJ4c8tQ2VF402XRugKDTP8akYhFo5tAA77Qe_NmtuYZc3C3m3I24G2GvR5sSDxUyAN2zq8Lfn9EUms6rY3Ob8YeiKkTiBj0
@@ -98,4 +98,10 @@ type JSONWebKey struct {
 
 	// example: x_FEzRu9m36HLN_tue659LNpXW6pCyStikYjKIWI5a0
 	Y string `json:"y,omitempty"`
+
+	// AKP public key material (ML-DSA-87).
+	Pub string `json:"pub,omitempty"`
+
+	// AKP private key material (ML-DSA-87 seed). Only present in admin responses.
+	Priv string `json:"priv,omitempty"`
 }

@@ -238,10 +238,10 @@ type Client struct {
 	// (id_token_signed_response_alg, OpenID Connect Dynamic Client
 	// Registration). This is the relying-party readiness gate: the
 	// client is only issued ID tokens signed with this algorithm,
-	// so a post-quantum algorithm such as ML-DSA-44 reaches only
+	// so a post-quantum algorithm ML-DSA-87 only
 	// clients that declared they can verify it. Empty means the
 	// client advertised nothing and the configured default applies
-	// (oauth2.id_token_signing.default_algorithm, RS256 unless the
+	// (oauth2.id_token_signing.default_algorithm, ML-DSA-87 unless the
 	// operator changed it).
 	IDTokenSignedResponseAlg string `json:"id_token_signed_response_alg,omitempty" db:"id_token_signed_response_alg" faker:"-"`
 
@@ -543,7 +543,7 @@ func (c *Client) GetJSONWebKeys() *jose.JSONWebKeySet {
 
 func (c *Client) GetTokenEndpointAuthSigningAlgorithm() string {
 	if c.TokenEndpointAuthSigningAlgorithm == "" {
-		return "RS256"
+		return "ML-DSA-87"
 	}
 	return c.TokenEndpointAuthSigningAlgorithm
 }

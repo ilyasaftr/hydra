@@ -1,4 +1,4 @@
--- migrations hash: e094d23a917361afa901b95e7fb884580e802db0880dd8ad6f3b092ac92378caf2fe5301881405c12dead17dcafcb3d7c592106654a465b2bb3494153d1eee98
+-- migrations hash: 30dcb65c7af540e392b6e1188fa4b8284fc756646e0f7c597dcee4eb0a40269ac32a741dafdd3bd81309b9c4728008ea4d805295bda78a3dea275bb007014091
 
 
 
@@ -252,7 +252,7 @@ END) STORED
 ALTER TABLE public.hydra_oauth2_flow OWNER TO postgres;
 
 CREATE TABLE public.hydra_oauth2_jti_blacklist (
-    signature character varying(64) NOT NULL,
+    signature character varying(128) NOT NULL,
     expires_at timestamp without time zone DEFAULT now() NOT NULL,
     nid uuid NOT NULL
 );

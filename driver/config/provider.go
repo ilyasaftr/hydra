@@ -5,6 +5,7 @@ package config
 
 import (
 	"context"
+	"crypto/hkdf"
 	"crypto/sha512"
 	"fmt"
 	"math"
@@ -55,8 +56,6 @@ const (
 	KeyDSN                                       = "dsn"
 	KeyClientHTTPNoPrivateIPRanges               = "clients.http.disallow_private_ip_ranges"
 	KeyClientHTTPPrivateIPExceptionURLs          = "clients.http.private_ip_exception_urls"
-	KeyHasherAlgorithm                           = "oauth2.hashers.algorithm"
-	KeyBCryptCost                                = "oauth2.hashers.bcrypt.cost"
 	KeyPBKDF2Iterations                          = "oauth2.hashers.pbkdf2.iterations"
 	KeyEncryptSessionData                        = "oauth2.session.encrypt_at_rest"
 	KeyCookieSameSiteMode                        = "serve.cookies.same_site_mode"
@@ -139,7 +138,6 @@ const DSNMemory = "memory"
 
 var (
 	_ hasherx.PBKDF2Configurator = (*DefaultProvider)(nil)
-	_ hasherx.BCryptConfigurator = (*DefaultProvider)(nil)
 )
 
 type DefaultProvider struct {
@@ -148,25 +146,6 @@ type DefaultProvider struct {
 	c                 contextx.Contextualizer
 	dsnOnce           sync.Once
 	sqliteInMemoryDSN string
-}
-
-func (p *DefaultProvider) GetHasherAlgorithm(ctx context.Context) string {
-	return strings.ToLower(p.getProvider(ctx).String(KeyHasherAlgorithm))
-}
-
-func (p *DefaultProvider) HasherBcryptConfig(ctx context.Context) *hasherx.BCryptConfig {
-	var cost uint32
-	costInt := int64(p.GetBCryptCost(ctx))
-	if costInt < 0 {
-		cost = 10
-	} else if costInt > math.MaxUint32 {
-		cost = math.MaxUint32
-	} else {
-		cost = uint32(costInt)
-	}
-	return &hasherx.BCryptConfig{
-		Cost: cost,
-	}
 }
 
 func (p *DefaultProvider) HasherPBKDF2Config(ctx context.Context) *hasherx.PBKDF2Config {
@@ -180,11 +159,16 @@ func (p *DefaultProvider) HasherPBKDF2Config(ctx context.Context) *hasherx.PBKDF
 		iters = uint32(itersInt)
 	}
 
+	// PBKDF2-HMAC-SHA-512, OWASP iteration count (210000) as the
+	// floor; a lower configured value is raised, never honored.
+	if iters < 210000 {
+		iters = 210000
+	}
 	return &hasherx.PBKDF2Config{
-		Algorithm:  "sha256",
+		Algorithm:  "sha512",
 		Iterations: iters,
 		SaltLength: 16,
-		KeyLength:  32,
+		KeyLength:  64,
 	}
 }
 
@@ -822,7 +806,11 @@ func (p *DefaultProvider) GetPaginationEncryptionKeys(ctx context.Context) [][32
 
 	hashed := make([][32]byte, len(secrets))
 	for i := range secrets {
-		hashed[i] = sha512.Sum512_256([]byte(secrets[i]))
+		derived, err := hkdf.Key(sha512.New, []byte(secrets[i]), nil, "hydra/pagination-token/aes-256-gcm/v1", 32)
+		if err != nil {
+			continue
+		}
+		copy(hashed[i][:], derived)
 	}
 	return hashed
 }

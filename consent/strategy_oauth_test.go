@@ -6,7 +6,7 @@ package consent_test
 import (
 	"bytes"
 	"context"
-	"crypto/sha256"
+	"crypto/sha512"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -621,7 +621,7 @@ func TestStrategyLoginConsentNext(t *testing.T) {
 		setCookieHeader := loginVerifierRes.Header.Get("set-cookie")
 		assert.NotNil(t, setCookieHeader)
 
-		assert.Regexp(t, fmt.Sprintf("ory_hydra_session_dev=.*; Path=%s; Expires=.*; Max-Age=0; HttpOnly; SameSite=Lax", cookiePath), setCookieHeader)
+		assert.Regexp(t, fmt.Sprintf("ory_hydra_session_dev=.*; Path=%s; Max-Age=0; HttpOnly; SameSite=Lax", cookiePath), setCookieHeader)
 	})
 
 	t.Run("case=should pass and check if login context is set properly", func(t *testing.T) {
@@ -941,7 +941,7 @@ func TestStrategyLoginConsentNext(t *testing.T) {
 
 		subject := "auth-user"
 		hash := fmt.Sprintf("%x",
-			sha256.Sum256([]byte(c.SectorIdentifierURI+subject+reg.Config().SubjectIdentifierAlgorithmSalt(ctx))))
+			sha512.Sum512([]byte(c.SectorIdentifierURI+subject+reg.Config().SubjectIdentifierAlgorithmSalt(ctx))))
 
 		testhelpers.NewLoginConsentUI(t, reg.Config(),
 			acceptLoginHandler(t, subject, &hydra.AcceptOAuth2LoginRequest{Remember: new(true)}),

@@ -166,7 +166,9 @@ func Userinfo(t *testing.T, token *oauth2.Token, publicTS *httptest.Server) gjso
 	require.NoError(t, err)
 
 	defer res.Body.Close() //nolint:errcheck
-	return gjson.ParseBytes(ioutilx.MustReadAll(res.Body))
+	body := ioutilx.MustReadAll(res.Body)
+	// Userinfo is always a signed ML-DSA-87 JWT.
+	return gjson.ParseBytes(InsecureDecodeJWT(t, string(body)))
 }
 
 func HTTPServerNotImplementedHandler(w http.ResponseWriter, _ *http.Request) {

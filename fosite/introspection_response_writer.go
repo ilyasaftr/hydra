@@ -231,14 +231,14 @@ func (f *Fosite) WriteIntrospectionResponse(ctx context.Context, rw http.Respons
 	}
 	if jkt := DPoPBoundJKT(r.GetAccessRequester()); jkt != "" {
 		// RFC 9449 section 6.2: a DPoP-bound token introspects with
-		// token_type "DPoP" and a top-level cnf.jkt. The stored form
+		// token_type "DPoP" and a top-level cnf jkt#S512. The stored form
 		// value is authoritative for cnf; unbound tokens keep the
 		// previous response shape with no token_type member here.
 		response["token_type"] = DPoPAccessToken
 		if formJKT := r.GetAccessRequester().GetRequestForm().Get(DPoPJKTFormParameter); formJKT != "" {
-			response["cnf"] = map[string]interface{}{"jkt": formJKT}
+			response["cnf"] = map[string]interface{}{DPoPConfirmationMember: formJKT}
 		} else if _, ok := response["cnf"]; !ok {
-			response["cnf"] = map[string]interface{}{"jkt": jkt}
+			response["cnf"] = map[string]interface{}{DPoPConfirmationMember: jkt}
 		}
 	}
 

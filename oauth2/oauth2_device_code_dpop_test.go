@@ -7,7 +7,7 @@ import (
 	"context"
 	"crypto"
 	"crypto/mldsa"
-	"crypto/sha256"
+	"crypto/sha512"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
@@ -51,9 +51,9 @@ func TestDeviceCodeDPoPBinding(t *testing.T) {
 	require.NoError(t, reg.ClientManager().CreateClient(ctx, c))
 
 	newKey := func() (*mldsa.PrivateKey, string) {
-		priv, err := mldsa.GenerateKey(mldsa.MLDSA44())
+		priv, err := mldsa.GenerateKey(mldsa.MLDSA87())
 		require.NoError(t, err)
-		tp, err := (&jose.JSONWebKey{Key: priv.PublicKey(), Algorithm: string(jose.MLDSA44)}).Thumbprint(crypto.SHA256)
+		tp, err := (&jose.JSONWebKey{Key: priv.PublicKey(), Algorithm: string(jose.MLDSA87)}).Thumbprint(crypto.SHA512)
 		require.NoError(t, err)
 		return priv, base64.RawURLEncoding.EncodeToString(tp)
 	}
@@ -70,15 +70,15 @@ func TestDeviceCodeDPoPBinding(t *testing.T) {
 			"iat": time.Now().UTC().Unix(),
 		}
 		if deviceCode != "" {
-			sum := sha256.Sum256([]byte(deviceCode))
-			claims["c_s256"] = base64.RawURLEncoding.EncodeToString(sum[:])
+			sum := sha512.Sum512([]byte(deviceCode))
+			claims["c_s512"] = base64.RawURLEncoding.EncodeToString(sum[:])
 		}
 		payload, err := json.Marshal(claims)
 		require.NoError(t, err)
 		signer, err := jose.NewSigner(
-			jose.SigningKey{Algorithm: jose.MLDSA44, Key: priv},
+			jose.SigningKey{Algorithm: jose.MLDSA87, Key: priv},
 			(&jose.SignerOptions{}).WithType("dpop+jwt").
-				WithHeader("jwk", jose.JSONWebKey{Key: priv.PublicKey(), Algorithm: string(jose.MLDSA44), Use: "sig"}),
+				WithHeader("jwk", jose.JSONWebKey{Key: priv.PublicKey(), Algorithm: string(jose.MLDSA87), Use: "sig"}),
 		)
 		require.NoError(t, err)
 		obj, err := signer.Sign(payload)
@@ -124,7 +124,7 @@ func TestDeviceCodeDPoPBinding(t *testing.T) {
 	assert.Equal(t, "invalid_request", body.Get("error").Str)
 
 	// Bound issuance, with a proof from the bound key.
-	status, body = deviceAuth(url.Values{"dpop_jkt": {jkt}},
+	status, body = deviceAuth(url.Values{"dpop_jkt": {jkt}, "dpop_jkt_method": {"S512"}},
 		proof(deviceKey, publicTS.URL+"/oauth2/device/auth", ""))
 	require.Equal(t, http.StatusOK, status, body.Raw)
 	code := body.Get("device_code").Str
@@ -225,9 +225,9 @@ func TestDeviceCodeDPoPNonce(t *testing.T) {
 	}))
 
 	newKey := func() (*mldsa.PrivateKey, string) {
-		priv, err := mldsa.GenerateKey(mldsa.MLDSA44())
+		priv, err := mldsa.GenerateKey(mldsa.MLDSA87())
 		require.NoError(t, err)
-		tp, err := (&jose.JSONWebKey{Key: priv.PublicKey(), Algorithm: string(jose.MLDSA44)}).Thumbprint(crypto.SHA256)
+		tp, err := (&jose.JSONWebKey{Key: priv.PublicKey(), Algorithm: string(jose.MLDSA87)}).Thumbprint(crypto.SHA512)
 		require.NoError(t, err)
 		return priv, base64.RawURLEncoding.EncodeToString(tp)
 	}
@@ -244,8 +244,8 @@ func TestDeviceCodeDPoPNonce(t *testing.T) {
 			"iat": time.Now().UTC().Unix(),
 		}
 		if deviceCode != "" {
-			sum := sha256.Sum256([]byte(deviceCode))
-			claims["c_s256"] = base64.RawURLEncoding.EncodeToString(sum[:])
+			sum := sha512.Sum512([]byte(deviceCode))
+			claims["c_s512"] = base64.RawURLEncoding.EncodeToString(sum[:])
 		}
 		if nonce != "" {
 			claims["nonce"] = nonce
@@ -253,9 +253,9 @@ func TestDeviceCodeDPoPNonce(t *testing.T) {
 		payload, err := json.Marshal(claims)
 		require.NoError(t, err)
 		signer, err := jose.NewSigner(
-			jose.SigningKey{Algorithm: jose.MLDSA44, Key: priv},
+			jose.SigningKey{Algorithm: jose.MLDSA87, Key: priv},
 			(&jose.SignerOptions{}).WithType("dpop+jwt").
-				WithHeader("jwk", jose.JSONWebKey{Key: priv.PublicKey(), Algorithm: string(jose.MLDSA44), Use: "sig"}),
+				WithHeader("jwk", jose.JSONWebKey{Key: priv.PublicKey(), Algorithm: string(jose.MLDSA87), Use: "sig"}),
 		)
 		require.NoError(t, err)
 		obj, err := signer.Sign(payload)
@@ -292,9 +292,10 @@ func TestDeviceCodeDPoPNonce(t *testing.T) {
 
 	// Device authorization does not require a nonce.
 	status, header, body := post("/oauth2/device/auth", url.Values{
-		"client_id": {"klawu-cli"},
-		"scope":     {"hydra offline"},
-		"dpop_jkt":  {jkt},
+		"client_id":       {"klawu-cli"},
+		"scope":           {"hydra offline"},
+		"dpop_jkt":        {jkt},
+		"dpop_jkt_method": {"S512"},
 	}, proof(deviceKey, publicTS.URL+"/oauth2/device/auth", "", ""))
 	require.Equal(t, http.StatusOK, status, body.Raw)
 	assert.Empty(t, header.Get(fosite.DPoPNonceHeader))
@@ -315,7 +316,7 @@ func TestDeviceCodeDPoPNonce(t *testing.T) {
 	require.NotEmpty(t, nonce)
 
 	// A bogus nonce challenges again instead of failing terminally.
-	status, header, body = poll(code, tokenProof(deviceKey, code, "v1.1.bogus"))
+	status, header, body = poll(code, tokenProof(deviceKey, code, "v2.1.bogus"))
 	assert.Equal(t, http.StatusBadRequest, status)
 	assert.Equal(t, "use_dpop_nonce", body.Get("error").Str)
 	require.NotEmpty(t, header.Get(fosite.DPoPNonceHeader))

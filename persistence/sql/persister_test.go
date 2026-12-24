@@ -93,12 +93,7 @@ func testRegistry(t *testing.T, db string, t1, t2 *driver.RegistrySQL) {
 			alg  string
 			skip bool
 		}{
-			{alg: "RS256", skip: false},
-			{alg: "ES256", skip: false},
-			{alg: "ES512", skip: false},
-			{alg: "HS256", skip: true},
-			{alg: "HS512", skip: true},
-			{alg: "EdDSA", skip: t1.Config().HSMEnabled()},
+			{alg: "ML-DSA-87", skip: false},
 		} {
 			t.Run("key_generator="+tc.alg, func(t *testing.T) {
 				if tc.skip {

@@ -31,7 +31,6 @@ func TestAuthorizeCodeFlowWithPublicClientAndPKCE(t *testing.T) {
 func runAuthorizeCodeGrantWithPublicClientAndPKCETest(t *testing.T, strategy oauth2.CoreStrategyProvider) {
 	c := new(fosite.Config)
 	c.EnforcePKCE = true
-	c.EnablePKCEPlainChallengeMethod = true
 	f := compose.Compose(c, fositeStore, strategy, compose.OAuth2AuthorizeExplicitFactory, compose.OAuth2PKCEFactory, compose.OAuth2TokenIntrospectionFactory)
 	ts := mockServer(t, f, &fosite.DefaultSession{})
 	defer ts.Close()
@@ -60,7 +59,7 @@ func runAuthorizeCodeGrantWithPublicClientAndPKCETest(t *testing.T, strategy oau
 			description: "should pass",
 			setup: func() {
 				verifier = "somechallengesomechallengesomechallengesomechallengesomechallengesomechallenge"
-				authCodeUrl = oauthClient.AuthCodeURL("12345678901234567890") + "&code_challenge=somechallengesomechallengesomechallengesomechallengesomechallengesomechallenge"
+				authCodeUrl = oauthClient.AuthCodeURL("12345678901234567890") + "&code_challenge=48-LBfm8KGDZ1HGrJ3VLBgqPtAXzm8-SE1sw4TsyFc8d6fw8ncHqd-Kb5O1NdA7M9lpIHNYOjcdDqmk4wfdDWQ&code_challenge_method=S512"
 			},
 			authStatusCode: http.StatusOK,
 		},
@@ -68,7 +67,7 @@ func runAuthorizeCodeGrantWithPublicClientAndPKCETest(t *testing.T, strategy oau
 			description: "should fail because the verifier is mismatching",
 			setup: func() {
 				verifier = "failchallengefailchallengefailchallengefailchallengefailchallengefailchallengefailchallengefailchallenge"
-				authCodeUrl = oauthClient.AuthCodeURL("12345678901234567890") + "&code_challenge=somechallengesomechallengesomechallengesomechallengesomechallengesomechallengesomechallengesomechallenge"
+				authCodeUrl = oauthClient.AuthCodeURL("12345678901234567890") + "&code_challenge=48-LBfm8KGDZ1HGrJ3VLBgqPtAXzm8-SE1sw4TsyFc8d6fw8ncHqd-Kb5O1NdA7M9lpIHNYOjcdDqmk4wfdDWQ&code_challenge_method=S512"
 			},
 			authStatusCode:  http.StatusOK,
 			tokenStatusCode: http.StatusBadRequest,

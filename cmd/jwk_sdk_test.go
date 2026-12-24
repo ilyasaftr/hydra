@@ -73,7 +73,7 @@ func Test_toSDKFriendlyJSONWebKey(t *testing.T) {
 }
 
 func TestOnlyPublicSDKKeys(t *testing.T) {
-	set, err := jwk.GenerateJWK(jose.RS256, "test-id-1", "sig")
+	set, err := jwk.GenerateJWK(jose.MLDSA87, "test-id-1", "sig")
 	require.NoError(t, err)
 
 	out, err := json.Marshal(set.Keys)
@@ -82,9 +82,9 @@ func TestOnlyPublicSDKKeys(t *testing.T) {
 	var sdkSet []hydra.JsonWebKey
 	require.NoError(t, json.Unmarshal(out, &sdkSet))
 
-	assert.NotEmpty(t, sdkSet[0].P)
+	assert.NotEmpty(t, sdkSet[0].Priv)
 	result, err := OnlyPublicSDKKeys(sdkSet)
 	require.NoError(t, err)
 
-	assert.Empty(t, result[0].P)
+	assert.Empty(t, result[0].Priv)
 }

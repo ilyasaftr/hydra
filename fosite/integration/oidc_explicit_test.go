@@ -36,7 +36,7 @@ func newIDSession(j *jwt.IDTokenClaims) *defaultSession {
 
 func TestOpenIDConnectExplicitFlow(t *testing.T) {
 	f := compose.ComposeAllEnabled(&fosite.Config{
-		GlobalSecret: []byte("some-secret-thats-random-some-secret-thats-random-")}, fositeStore, gen.MustRSAKey())
+		GlobalSecret: []byte("some-secret-thats-random-some-secret-thats-random-some-secret-0123456789")}, fositeStore, gen.MustMLDSA87Key())
 
 	for k, c := range []struct {
 		description    string

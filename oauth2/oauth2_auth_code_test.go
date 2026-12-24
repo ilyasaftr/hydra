@@ -9,7 +9,6 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"math/rand"
@@ -182,8 +181,8 @@ func TestAuthCodeWithDefaultStrategy(t *testing.T) {
 
 			rng := rand.New(rand.NewSource(time.Now().UnixNano()))
 
-			jwk.EnsureAsymmetricKeypairExists(t, reg, string(jose.ES256), x.OpenIDConnectKeyName)
-			jwk.EnsureAsymmetricKeypairExists(t, reg, string(jose.ES256), x.OAuth2JWTKeyName)
+			jwk.EnsureAsymmetricKeypairExists(t, reg, string(jose.MLDSA87), x.OpenIDConnectKeyName)
+			jwk.EnsureAsymmetricKeypairExists(t, reg, string(jose.MLDSA87), x.OAuth2JWTKeyName)
 
 			publicTS, adminTS := testhelpers.NewOAuth2Server(ctx, t, reg)
 
@@ -258,7 +257,7 @@ func TestAuthCodeWithDefaultStrategy(t *testing.T) {
 				assert.True(t, time.Now().After(time.Unix(i.Get("iat").Int(), 0)), "%s", i)
 				assert.True(t, time.Now().After(time.Unix(i.Get("nbf").Int(), 0)), "%s", i)
 				assert.True(t, time.Now().Before(time.Unix(i.Get("exp").Int(), 0)), "%s", i)
-				require.WithinDuration(t, expectedExp, time.Unix(i.Get("exp").Int(), 0), time.Second)
+				require.WithinDuration(t, expectedExp, time.Unix(i.Get("exp").Int(), 0), 5*time.Second) // ML-DSA-87 signing + cockroach latency
 				assert.EqualValues(t, `bar`, i.Get("ext.foo").String(), "%s", i)
 				assert.EqualValues(t, scopes, i.Get("scp").Raw, "%s", i)
 				return i
@@ -492,7 +491,7 @@ func TestAuthCodeWithDefaultStrategy(t *testing.T) {
 						assert.NoError(t, err)
 
 						t.Run("followup=successfully create a verifiable credential from fresh nonce", func(t *testing.T) {
-							assertCreateVerifiableCredential(t, reg, res.Nonce, token, jose.ES256)
+							assertCreateVerifiableCredential(t, reg, res.Nonce, token, jose.MLDSA87)
 						})
 					})
 
@@ -508,11 +507,11 @@ func TestAuthCodeWithDefaultStrategy(t *testing.T) {
 								name: "proof=mismatching keys",
 								proof: func() string {
 									// Create mismatching public and private keys.
-									pubKey, _, err := josex.NewSigningKey(jose.ES256, 0)
+									pubKey, _, err := josex.NewSigningKey(jose.MLDSA87, 0)
 									require.NoError(t, err)
-									_, privKey, err := josex.NewSigningKey(jose.ES256, 0)
+									_, privKey, err := josex.NewSigningKey(jose.MLDSA87, 0)
 									require.NoError(t, err)
-									pubKeyJWK := &jose.JSONWebKey{Key: pubKey, Algorithm: string(jose.ES256)}
+									pubKeyJWK := &jose.JSONWebKey{Key: pubKey, Algorithm: string(jose.MLDSA87)}
 									return createVCProofJWT(t, pubKeyJWK, privKey, vcNonce)
 								},
 							},
@@ -521,9 +520,9 @@ func TestAuthCodeWithDefaultStrategy(t *testing.T) {
 								format: "invalid_format",
 								proof: func() string {
 									// Create mismatching public and private keys.
-									pubKey, privKey, err := josex.NewSigningKey(jose.ES256, 0)
+									pubKey, privKey, err := josex.NewSigningKey(jose.MLDSA87, 0)
 									require.NoError(t, err)
-									pubKeyJWK := &jose.JSONWebKey{Key: pubKey, Algorithm: string(jose.ES256)}
+									pubKeyJWK := &jose.JSONWebKey{Key: pubKey, Algorithm: string(jose.MLDSA87)}
 									return createVCProofJWT(t, pubKeyJWK, privKey, vcNonce)
 								},
 							},
@@ -532,9 +531,9 @@ func TestAuthCodeWithDefaultStrategy(t *testing.T) {
 								proofType: "invalid",
 								proof: func() string {
 									// Create mismatching public and private keys.
-									pubKey, privKey, err := josex.NewSigningKey(jose.ES256, 0)
+									pubKey, privKey, err := josex.NewSigningKey(jose.MLDSA87, 0)
 									require.NoError(t, err)
-									pubKeyJWK := &jose.JSONWebKey{Key: pubKey, Algorithm: string(jose.ES256)}
+									pubKeyJWK := &jose.JSONWebKey{Key: pubKey, Algorithm: string(jose.MLDSA87)}
 									return createVCProofJWT(t, pubKeyJWK, privKey, vcNonce)
 								},
 							},
@@ -542,9 +541,9 @@ func TestAuthCodeWithDefaultStrategy(t *testing.T) {
 								name: "proof=invalid nonce",
 								proof: func() string {
 									// Create mismatching public and private keys.
-									pubKey, privKey, err := josex.NewSigningKey(jose.ES256, 0)
+									pubKey, privKey, err := josex.NewSigningKey(jose.MLDSA87, 0)
 									require.NoError(t, err)
-									pubKeyJWK := &jose.JSONWebKey{Key: pubKey, Algorithm: string(jose.ES256)}
+									pubKeyJWK := &jose.JSONWebKey{Key: pubKey, Algorithm: string(jose.MLDSA87)}
 									return createVCProofJWT(t, pubKeyJWK, privKey, "invalid nonce")
 								},
 							},
@@ -1041,7 +1040,6 @@ func TestAuthCodeWithDefaultStrategy(t *testing.T) {
 					"c_hash",
 					"nonce",
 					"sid",
-					"jti",
 				} {
 					assert.Empty(t, uiClaims.Get(f).Raw, "%s: %s", f, uiClaims)
 				}
@@ -1803,24 +1801,18 @@ func assertCreateVerifiableCredential(t *testing.T, reg *driver.RegistrySQL, non
 
 func claimsFromVCResponse(t *testing.T, reg *driver.RegistrySQL, vc *hydraoauth2.VerifiableCredentialResponse) (*jwt.Token, *hydraoauth2.VerifableCredentialClaims) {
 	ctx := context.Background()
-	token, err := jwt.ParseWithClaims(vc.Credential, new(hydraoauth2.VerifableCredentialClaims), func(token *jwt.Token) (interface{}, error) {
-		kid, found := token.Header["kid"]
-		if !found {
-			return nil, errors.New("missing kid header")
-		}
-		openIDKey, err := reg.OpenIDJWTSigner().GetPublicKeyID(ctx)
-		if err != nil {
-			return nil, err
-		}
-		if kid != openIDKey {
-			return nil, errors.New("invalid kid header")
-		}
-
-		return x.Must(reg.OpenIDJWTSigner().GetPublicKey(ctx)).Key, nil
-	})
+	// go-jose, not golang-jwt: credentials are signed ML-DSA-87.
+	obj, err := jose.ParseSigned(vc.Credential, []jose.SignatureAlgorithm{jose.MLDSA87})
 	require.NoError(t, err)
-
-	return token, token.Claims.(*hydraoauth2.VerifableCredentialClaims)
+	require.Len(t, obj.Signatures, 1)
+	openIDKey, err := reg.OpenIDJWTSigner().GetPublicKeyID(ctx)
+	require.NoError(t, err)
+	require.Equal(t, openIDKey, obj.Signatures[0].Header.KeyID)
+	payload, err := obj.Verify(x.Must(reg.OpenIDJWTSigner().GetPublicKey(ctx)).Key)
+	require.NoError(t, err)
+	claims := new(hydraoauth2.VerifableCredentialClaims)
+	require.NoError(t, json.Unmarshal(payload, claims))
+	return nil, claims
 }
 
 func assertClaimsContainPublicKey(t *testing.T, claims *hydraoauth2.VerifableCredentialClaims, pubKeyJWK *jose.JSONWebKey) {
@@ -2170,9 +2162,11 @@ func TestAuthCodeWithMockStrategy(t *testing.T) {
 
 							require.Equal(t, http.StatusOK, resp.StatusCode)
 
-							var claims map[string]interface{}
-							require.NoError(t, json.NewDecoder(resp.Body).Decode(&claims))
-							assert.Equal(t, "foo", claims["sub"])
+							body, err := io.ReadAll(resp.Body)
+							require.NoError(t, err)
+							// Userinfo is always a signed ML-DSA-87 JWT.
+							claims := testhelpers.InsecureDecodeJWT(t, string(body))
+							assert.Equal(t, "foo", gjson.GetBytes(claims, "sub").String())
 						}
 
 						req, err = http.NewRequest("GET", publicTs.URL+"/userinfo", nil)

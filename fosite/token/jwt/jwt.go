@@ -9,10 +9,8 @@ package jwt
 import (
 	"context"
 	"crypto"
-	"crypto/ecdsa"
 	"crypto/mldsa"
-	"crypto/rsa"
-	"crypto/sha256"
+	"crypto/sha512"
 	"strings"
 
 	"github.com/go-jose/go-jose/v4"
@@ -31,7 +29,7 @@ type Signer interface {
 	GetSigningMethodLength(ctx context.Context) int
 }
 
-var SHA256HashSize = crypto.SHA256.Size()
+var SHA512HashSize = crypto.SHA512.Size()
 
 type GetPrivateKeyFunc func(ctx context.Context) (interface{}, error)
 
@@ -56,47 +54,34 @@ func (j *DefaultSigner) Generate(ctx context.Context, claims MapClaims, header M
 		}
 	}
 
-	switch t := key.(type) {
-	case *jose.JSONWebKey:
-		return generateToken(claims, withKeyID(header, t.KeyID), jose.SignatureAlgorithm(t.Algorithm), t)
-	case jose.JSONWebKey:
-		return generateToken(claims, withKeyID(header, t.KeyID), jose.SignatureAlgorithm(t.Algorithm), t)
-	case *rsa.PrivateKey:
-		return generateToken(claims, header, jose.RS256, t)
-	case *ecdsa.PrivateKey:
-		return generateToken(claims, header, jose.ES256, t)
-	case *mldsa.PrivateKey:
-		alg := map[mldsa.Parameters]jose.SignatureAlgorithm{
-			mldsa.MLDSA44(): jose.MLDSA44,
-			mldsa.MLDSA65(): jose.MLDSA65,
-			mldsa.MLDSA87(): jose.MLDSA87,
-		}[t.PublicKey().Parameters()]
-		return generateToken(claims, header, alg, t)
-	case jose.OpaqueSigner:
-		switch tt := t.Public().Key.(type) {
-		case *rsa.PrivateKey:
-			alg := jose.RS256
-			if len(t.Algs()) > 0 {
-				alg = t.Algs()[0]
-			}
-
-			return generateToken(claims, header, alg, t)
-		case *ecdsa.PrivateKey:
-			alg := jose.ES256
-			if len(t.Algs()) > 0 {
-				alg = t.Algs()[0]
-			}
-
-			return generateToken(claims, header, alg, t)
-		case *mldsa.PublicKey:
-			alg := jose.MLDSA44
-			if len(t.Algs()) > 0 {
-				alg = t.Algs()[0]
-			}
-			return generateToken(claims, header, alg, t)
-		default:
-			return "", "", errors.Errorf("unsupported private / public key pairs: %T, %T", t, tt)
+	if jwk, ok := key.(*jose.JSONWebKey); ok {
+		if jwk.Algorithm != string(jose.MLDSA87) {
+			return "", "", errors.Errorf("signing key algorithm %q is not supported; only ML-DSA-87", jwk.Algorithm)
 		}
+		return generateToken(claims, withKeyID(header, jwk.KeyID), jose.MLDSA87, jwk)
+	}
+	if jwk, ok := key.(jose.JSONWebKey); ok {
+		if jwk.Algorithm != string(jose.MLDSA87) {
+			return "", "", errors.Errorf("signing key algorithm %q is not supported; only ML-DSA-87", jwk.Algorithm)
+		}
+		return generateToken(claims, withKeyID(header, jwk.KeyID), jose.MLDSA87, jwk)
+	}
+	switch t := key.(type) {
+	case *mldsa.PrivateKey:
+		if t.PublicKey().Parameters() != mldsa.MLDSA87() {
+			return "", "", errors.New("signing key is not ML-DSA-87")
+		}
+		return generateToken(claims, header, jose.MLDSA87, t)
+	case jose.OpaqueSigner:
+		if _, ok := t.Public().Key.(*mldsa.PublicKey); !ok {
+			return "", "", errors.Errorf("unsupported opaque signer key type: %T", t.Public().Key)
+		}
+		for _, alg := range t.Algs() {
+			if alg != jose.MLDSA87 {
+				return "", "", errors.Errorf("opaque signer algorithm %q is not supported; only ML-DSA-87", alg)
+			}
+		}
+		return generateToken(claims, header, jose.MLDSA87, t)
 	default:
 		return "", "", errors.Errorf("unsupported private key type: %T", t)
 	}
@@ -114,10 +99,6 @@ func (j *DefaultSigner) Validate(ctx context.Context, token string) (string, err
 	}
 
 	switch t := key.(type) {
-	case *rsa.PrivateKey:
-		return validateToken(token, t.PublicKey)
-	case *ecdsa.PrivateKey:
-		return validateToken(token, t.PublicKey)
 	case *mldsa.PrivateKey:
 		return validateToken(token, t.PublicKey())
 	case jose.OpaqueSigner:
@@ -139,10 +120,6 @@ func (j *DefaultSigner) Decode(ctx context.Context, token string) (*Token, error
 	}
 
 	switch t := key.(type) {
-	case *rsa.PrivateKey:
-		return decodeToken(token, t.PublicKey)
-	case *ecdsa.PrivateKey:
-		return decodeToken(token, t.PublicKey)
 	case *mldsa.PrivateKey:
 		return decodeToken(token, t.PublicKey())
 	case jose.OpaqueSigner:
@@ -159,12 +136,12 @@ func (j *DefaultSigner) GetSignature(ctx context.Context, token string) (string,
 
 // Hash will return a given hash based on the byte input or an error upon fail
 func (j *DefaultSigner) Hash(ctx context.Context, in []byte) ([]byte, error) {
-	return hashSHA256(in)
+	return hashSHA512(in)
 }
 
 // GetSigningMethodLength will return the length of the signing method
 func (j *DefaultSigner) GetSigningMethodLength(ctx context.Context) int {
-	return SHA256HashSize
+	return SHA512HashSize
 }
 
 // withKeyID returns a header whose kid is the signing key's ID.
@@ -224,8 +201,8 @@ func getTokenSignature(token string) (string, error) {
 	return split[2], nil
 }
 
-func hashSHA256(in []byte) ([]byte, error) {
-	hash := sha256.New()
+func hashSHA512(in []byte) ([]byte, error) {
+	hash := sha512.New()
 	_, err := hash.Write(in)
 	if err != nil {
 		return []byte{}, errorsx.WithStack(err)

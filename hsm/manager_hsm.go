@@ -34,7 +34,7 @@ const tracingComponent = "github.com/ory/hydra/hsm"
 type KeyManager struct {
 	jwk.Manager
 	Context
-	c    config.DefaultProvider
+	c    *config.DefaultProvider
 	lock *sync.RWMutex
 }
 
@@ -79,7 +79,7 @@ func tokenKey(c *config.DefaultProvider) string {
 func NewKeyManager(hsm Context, config *config.DefaultProvider) *KeyManager {
 	return &KeyManager{
 		Context: hsm,
-		c:       *config,
+		c:       config,
 		lock:    lockForToken(config),
 	}
 }

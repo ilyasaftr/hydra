@@ -15,8 +15,7 @@ const winston = require("winston")
 const { Issuer } = require("openid-client")
 const { URLSearchParams } = require("url")
 const bodyParser = require("body-parser")
-const jwksClient = require("jwks-rsa")
-const jwt = require("jsonwebtoken")
+const { verifyMlDsaJwt } = require("./mldsa")
 
 const app = express()
 
@@ -66,6 +65,15 @@ const config = {
   public: process.env.PUBLIC_URL || "http://127.0.0.1:5004/",
   admin: process.env.ADMIN_URL || "http://127.0.0.1:5001/",
   port: parseInt(process.env.PORT) || 5003,
+}
+
+// Fetch Hydra JWKS and verify an ML-DSA-87 token (ID, JWT access, or
+// back-channel logout token) against it.
+const verifyToken = async (token) => {
+  const jwks = await requestJson(
+    new URL("/.well-known/jwks.json", config.public).toString(),
+  )
+  return verifyMlDsaJwt(token, jwks)
 }
 
 const redirect_uri = `http://127.0.0.1:${config.port}`
@@ -295,29 +303,16 @@ app.get("/oauth2/revoke", (req, res) => {
     })
 })
 
-app.get("/oauth2/validate-jwt", (req, res) => {
-  const client = jwksClient({
-    jwksUri: new URL("/.well-known/jwks.json", config.public).toString(),
-  })
-
-  jwt.verify(
-    req.session.oauth2_flow.token.access_token,
-    (header, callback) => {
-      client.getSigningKey(header.kid, function (err, key) {
-        const signingKey = key.publicKey || key.rsaPublicKey
-        callback(null, signingKey)
-      })
-    },
-    (err, decoded) => {
-      if (err) {
-        console.error(err)
-        res.send(400)
-        return
-      }
-
-      res.send(decoded)
-    },
-  )
+app.get("/oauth2/validate-jwt", async (req, res) => {
+  try {
+    const decoded = await verifyToken(
+      req.session.oauth2_flow.token.access_token,
+    )
+    res.send(decoded)
+  } catch (err) {
+    console.error(err)
+    res.sendStatus(400)
+  }
 })
 
 app.get("/oauth2/introspect/at", (req, res) => {
@@ -426,22 +421,44 @@ app.get("/openid/callback", async (req, res) => {
     return
   }
 
-  const client = await nc(req)
-  client
-    .authorizationCallback(`${redirect_uri}/openid/callback`, req.query, {
-      state: req.session.state,
-      nonce: req.session.nonce,
-      response_type: "code",
-    })
-    .then((ts) => {
-      req.session.openid_token = ts
-      req.session.openid_claims = ts.claims
-      res.send({ result: "success", token: ts, claims: ts.claims })
-    })
-    .catch((err) => {
-      console.error(err)
-      res.send(JSON.stringify({ error: err.toString() }))
-    })
+  // Exchange the code and verify the ID token manually: openid-client v2
+  // only verifies classical algorithms, while Hydra issues ML-DSA-87 ID
+  // tokens in the CNSA-2.0-aligned profile.
+  try {
+    const credentials = req.session.oidc_credentials
+    const params = new URLSearchParams()
+    params.append("grant_type", "authorization_code")
+    params.append("code", req.query.code)
+    params.append("redirect_uri", redirect_uri + "/openid/callback")
+    const token = await requestJson(
+      new URL("/oauth2/token", config.public).toString(),
+      {
+        method: "POST",
+        body: params,
+        headers: {
+          Authorization:
+            "Basic " +
+            Buffer.from(
+              credentials.client_id + ":" + credentials.client_secret,
+            ).toString("base64"),
+        },
+      },
+    )
+    const claims = token.id_token ? await verifyToken(token.id_token) : {}
+    if (claims.nonce && claims.nonce !== req.session.nonce) {
+      throw new Error("nonce mismatch")
+    }
+    const audiences = Array.isArray(claims.aud) ? claims.aud : [claims.aud]
+    if (token.id_token && !audiences.includes(credentials.client_id)) {
+      throw new Error("audience mismatch")
+    }
+    req.session.openid_token = token
+    req.session.openid_claims = claims
+    res.send({ result: "success", token, claims })
+  } catch (err) {
+    console.error(err)
+    res.send(JSON.stringify({ error: err.toString() }))
+  }
 })
 
 app.get("/openid/userinfo", async (req, res) => {
@@ -510,54 +527,34 @@ app.get("/openid/session/end/fc", async (req, res) => {
   }, 500)
 })
 
-app.post("/openid/session/end/bc", (req, res) => {
-  const client = jwksClient({
-    jwksUri: new URL("/.well-known/jwks.json", config.public).toString(),
-    cache: false,
-  })
+app.post("/openid/session/end/bc", async (req, res) => {
+  try {
+    const decoded = await verifyToken(req.body.logout_token)
 
-  jwt.verify(
-    req.body.logout_token,
-    (header, callback) => {
-      client.getSigningKey(header.kid, (err, key) => {
-        if (err) {
-          console.error(err)
-          res.sendStatus(400)
-          return
-        }
+    if (decoded.nonce) {
+      console.error("nonce is set but should not be", decoded.nonce)
+      res.sendStatus(400)
+      return
+    }
 
-        callback(null, key.publicKey || key.rsaPublicKey)
-      })
-    },
-    (err, decoded) => {
-      if (err) {
-        console.error(err)
-        res.sendStatus(400)
-        return
-      }
+    if (!decoded.sid || decoded.sid.length === 0) {
+      console.error("sid should be set but is not", decoded.sid)
+      res.sendStatus(400)
+      return
+    }
 
-      if (decoded.nonce) {
-        console.error("nonce is set but should not be", decoded.nonce)
-        res.sendStatus(400)
-        return
-      }
+    if (!decoded.iss || decoded.iss.indexOf(config.url) === -1) {
+      console.error("issuer is mismatching", decoded.iss, config.url)
+      res.sendStatus(400)
+      return
+    }
 
-      if (decoded.sid.length === 0) {
-        console.error("sid should be set but is not", decoded.sid)
-        res.sendStatus(400)
-        return
-      }
-
-      if (decoded.iss.indexOf(config.url) === -1) {
-        console.error("issuer is mismatching", decoded.iss, config.url)
-        res.sendStatus(400)
-        return
-      }
-
-      blacklistedSid.push(decoded.sid)
-      res.send("ok")
-    },
-  )
+    blacklistedSid.push(decoded.sid)
+    res.send("ok")
+  } catch (err) {
+    console.error(err)
+    res.sendStatus(400)
+  }
 })
 
 app.get("/openid/session/check", async (req, res) => {

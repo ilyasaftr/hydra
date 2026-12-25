@@ -357,7 +357,8 @@ type oidcConfiguration struct {
 	//
 	// JSON array containing a list of Client Authentication methods supported by this Token Endpoint. The options are
 	// client_secret_post, client_secret_basic, client_secret_jwt, and private_key_jwt, as described in Section 9 of OpenID Connect Core 1.0
-	TokenEndpointAuthMethodsSupported []string `json:"token_endpoint_auth_methods_supported"`
+	TokenEndpointAuthMethodsSupported          []string `json:"token_endpoint_auth_methods_supported"`
+	TokenEndpointAuthSigningAlgValuesSupported []string `json:"token_endpoint_auth_signing_alg_values_supported"`
 
 	// OpenID Connect Supported Userinfo Signing Algorithm
 	//
@@ -574,35 +575,36 @@ func (h *Handler) discoverOidcConfiguration(w http.ResponseWriter, r *http.Reque
 		}
 	}
 	h.r.Writer().Write(w, r, &oidcConfiguration{
-		Issuer:                                 h.c.IssuerURL(ctx).String(),
-		AuthURL:                                h.c.OAuth2AuthURL(ctx).String(),
-		DeviceAuthorizationURL:                 h.c.OAuth2DeviceAuthorisationURL(ctx).String(),
-		TokenURL:                               h.c.OAuth2TokenURL(ctx).String(),
-		JWKsURI:                                h.c.JWKSURL(ctx).String(),
-		RevocationEndpoint:                     urlx.AppendPaths(h.c.IssuerURL(ctx), RevocationPath).String(),
-		RegistrationEndpoint:                   h.c.OAuth2ClientRegistrationURL(ctx).String(),
-		SubjectTypes:                           h.c.SubjectTypesSupported(ctx),
-		ResponseTypes:                          []string{"code", "code id_token", "id_token", "token id_token", "token", "token id_token code"},
-		ClaimsSupported:                        h.c.OIDCDiscoverySupportedClaims(ctx),
-		ScopesSupported:                        h.c.OIDCDiscoverySupportedScope(ctx),
-		UserinfoEndpoint:                       h.c.OIDCDiscoveryUserinfoEndpoint(ctx).String(),
-		TokenEndpointAuthMethodsSupported:      []string{"client_secret_post", "client_secret_basic", "private_key_jwt", "none"},
-		IDTokenSigningAlgValuesSupported:       signingAlgs,
-		IDTokenSignedResponseAlg:               signingAlgs,
-		UserinfoSignedResponseAlg:              signingAlgs,
-		GrantTypesSupported:                    grantTypesSupported(ctx, h.c),
-		ResponseModesSupported:                 []string{"query", "fragment", "form_post"},
-		UserinfoSigningAlgValuesSupported:      signingAlgs,
-		RequestParameterSupported:              true,
-		RequestURIParameterSupported:           true,
-		RequireRequestURIRegistration:          true,
-		BackChannelLogoutSupported:             true,
-		BackChannelLogoutSessionSupported:      true,
-		FrontChannelLogoutSupported:            true,
-		FrontChannelLogoutSessionSupported:     true,
-		EndSessionEndpoint:                     urlx.AppendPaths(h.c.IssuerURL(ctx), LogoutPath).String(),
-		RequestObjectSigningAlgValuesSupported: signingAlgs,
-		CodeChallengeMethodsSupported:          []string{"S512"},
+		Issuer:                            h.c.IssuerURL(ctx).String(),
+		AuthURL:                           h.c.OAuth2AuthURL(ctx).String(),
+		DeviceAuthorizationURL:            h.c.OAuth2DeviceAuthorisationURL(ctx).String(),
+		TokenURL:                          h.c.OAuth2TokenURL(ctx).String(),
+		JWKsURI:                           h.c.JWKSURL(ctx).String(),
+		RevocationEndpoint:                urlx.AppendPaths(h.c.IssuerURL(ctx), RevocationPath).String(),
+		RegistrationEndpoint:              h.c.OAuth2ClientRegistrationURL(ctx).String(),
+		SubjectTypes:                      h.c.SubjectTypesSupported(ctx),
+		ResponseTypes:                     []string{"code", "code id_token", "id_token", "token id_token", "token", "token id_token code"},
+		ClaimsSupported:                   h.c.OIDCDiscoverySupportedClaims(ctx),
+		ScopesSupported:                   h.c.OIDCDiscoverySupportedScope(ctx),
+		UserinfoEndpoint:                  h.c.OIDCDiscoveryUserinfoEndpoint(ctx).String(),
+		TokenEndpointAuthMethodsSupported: []string{"client_secret_post", "client_secret_basic", "private_key_jwt", "none"},
+		TokenEndpointAuthSigningAlgValuesSupported: []string{fosite.SigningAlgorithm},
+		IDTokenSigningAlgValuesSupported:           signingAlgs,
+		IDTokenSignedResponseAlg:                   signingAlgs,
+		UserinfoSignedResponseAlg:                  signingAlgs,
+		GrantTypesSupported:                        grantTypesSupported(ctx, h.c),
+		ResponseModesSupported:                     []string{"query", "fragment", "form_post"},
+		UserinfoSigningAlgValuesSupported:          signingAlgs,
+		RequestParameterSupported:                  true,
+		RequestURIParameterSupported:               true,
+		RequireRequestURIRegistration:              true,
+		BackChannelLogoutSupported:                 true,
+		BackChannelLogoutSessionSupported:          true,
+		FrontChannelLogoutSupported:                true,
+		FrontChannelLogoutSessionSupported:         true,
+		EndSessionEndpoint:                         urlx.AppendPaths(h.c.IssuerURL(ctx), LogoutPath).String(),
+		RequestObjectSigningAlgValuesSupported:     signingAlgs,
+		CodeChallengeMethodsSupported:              []string{"S512"},
 		// Advertised from oauth2.dpop.*: dpop_jkt binding is honored
 		// opt-in for every client, not only for the clients required
 		// to use it, so the capability exists whether or not any

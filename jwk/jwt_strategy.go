@@ -43,6 +43,9 @@ type (
 func NewDefaultJWTSigner(r InternalRegistry, setID string) *DefaultJWTSigner {
 	j := &DefaultJWTSigner{r: r, setID: setID, DefaultSigner: &jwt.DefaultSigner{}}
 	j.DefaultSigner.GetPrivateKey = j.getPrivateKey
+	j.DefaultSigner.GetKeySet = func(ctx context.Context) (*jose.JSONWebKeySet, error) {
+		return j.r.KeyManager().GetKeySet(ctx, j.setID)
+	}
 	return j
 }
 

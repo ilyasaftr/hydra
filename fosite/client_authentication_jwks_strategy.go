@@ -133,14 +133,18 @@ func (s *DefaultJWKSFetcherStrategy) Resolve(ctx context.Context, location strin
 			return nil, errorsx.WithStack(ErrServerError.WithHintf("Expected successful status code in range of 200 - 399 from location '%s' but received code %d.", location, response.StatusCode))
 		}
 
-		var set jose.JSONWebKeySet
-		if err := json.NewDecoder(response.Body).Decode(&set); err != nil {
+		body, err := io.ReadAll(response.Body)
+		if err != nil {
+			return nil, errorsx.WithStack(ErrServerError.WithHintf("Unable to read JSON Web Keys from location '%s'.", location).WithWrap(err).WithDebug(err.Error()))
+		}
+		set, err := parseJWKS(body)
+		if err != nil {
 			return nil, errorsx.WithStack(ErrServerError.WithHintf("Unable to decode JSON Web Keys from location '%s'. Please check for typos and if the URL returns valid JSON.", location).WithWrap(err).WithDebug(err.Error()))
 		}
 
-		_ = s.cache.SetWithTTL(cacheKey, &set, 1, s.ttl)
+		_ = s.cache.SetWithTTL(cacheKey, set, 1, s.ttl)
 		s.cache.Wait()
-		return &set, nil
+		return set, nil
 	}
 
 	return key, nil
@@ -148,4 +152,25 @@ func (s *DefaultJWKSFetcherStrategy) Resolve(ctx context.Context, location strin
 
 func (s *DefaultJWKSFetcherStrategy) WaitForCache() {
 	s.cache.Wait()
+}
+
+// parseJWKS parses a JWKS document tolerantly: keys that do not
+// parse (unknown kty, malformed members) are skipped per RFC 7517
+// section 5 instead of rejecting the whole set.
+func parseJWKS(data []byte) (*jose.JSONWebKeySet, error) {
+	var raw struct {
+		Keys []json.RawMessage `json:"keys"`
+	}
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return nil, err
+	}
+	set := &jose.JSONWebKeySet{}
+	for _, entry := range raw.Keys {
+		var key jose.JSONWebKey
+		if err := json.Unmarshal(entry, &key); err != nil {
+			continue
+		}
+		set.Keys = append(set.Keys, key)
+	}
+	return set, nil
 }

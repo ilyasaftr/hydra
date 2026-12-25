@@ -219,7 +219,13 @@ func ExcludePublicKeys(set *jose.JSONWebKeySet) *jose.JSONWebKeySet {
 func ExcludePrivateKeys(set *jose.JSONWebKeySet) *jose.JSONWebKeySet {
 	keys := new(jose.JSONWebKeySet)
 	for i := range set.Keys {
-		keys.Keys = append(keys.Keys, josex.ToPublicKey(&set.Keys[i]))
+		pub := josex.ToPublicKey(&set.Keys[i])
+		if pub.Key == nil {
+			// Symmetric or unknown-signer key: omit instead of
+			// emitting an empty JWKS member.
+			continue
+		}
+		keys.Keys = append(keys.Keys, pub)
 	}
 	return keys
 }

@@ -11,6 +11,8 @@ import (
 	"crypto"
 	"crypto/mldsa"
 	"crypto/sha512"
+	"encoding/base64"
+	"encoding/json"
 	"strings"
 
 	"github.com/go-jose/go-jose/v4"
@@ -36,6 +38,80 @@ type GetPrivateKeyFunc func(ctx context.Context) (interface{}, error)
 // DefaultSigner is responsible for generating and validating JWT challenges
 type DefaultSigner struct {
 	GetPrivateKey GetPrivateKeyFunc
+	// GetKeySet, when set, returns every key in the signing set so
+	// Validate/Decode can verify by kid across rotation instead of
+	// only with the newest key.
+	GetKeySet func(ctx context.Context) (*jose.JSONWebKeySet, error)
+}
+
+// verificationKeys returns candidate public keys for token: the
+// kid-matched key first when a key set is available, then the rest.
+func (j *DefaultSigner) verificationKeys(ctx context.Context, token string) ([]any, error) {
+	if j.GetKeySet != nil {
+		set, err := j.GetKeySet(ctx)
+		if err == nil && set != nil && len(set.Keys) > 0 {
+			kid := tokenKID(token)
+			var matched, rest []any
+			for i := range set.Keys {
+				pub := publicKeyOf(set.Keys[i])
+				if pub == nil {
+					continue
+				}
+				if kid != "" && set.Keys[i].KeyID == kid {
+					matched = append(matched, pub)
+				} else {
+					rest = append(rest, pub)
+				}
+			}
+			if len(matched) > 0 {
+				return matched, nil
+			}
+			if len(rest) > 0 {
+				return rest, nil
+			}
+		}
+	}
+	key, err := j.GetPrivateKey(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if t, ok := key.(*jose.JSONWebKey); ok {
+		key = t.Key
+	}
+	if pub := publicKeyOf(jose.JSONWebKey{Key: key}); pub != nil {
+		return []any{pub}, nil
+	}
+	return nil, errors.New("Unable to validate token. Invalid PrivateKey type")
+}
+
+func publicKeyOf(key jose.JSONWebKey) any {
+	switch t := key.Key.(type) {
+	case *mldsa.PrivateKey:
+		return t.PublicKey()
+	case *mldsa.PublicKey:
+		return t
+	case jose.OpaqueSigner:
+		return t.Public().Key
+	}
+	return nil
+}
+
+func tokenKID(token string) string {
+	parts := strings.Split(token, ".")
+	if len(parts) != 3 {
+		return ""
+	}
+	header, err := base64.RawURLEncoding.DecodeString(parts[0])
+	if err != nil {
+		return ""
+	}
+	var parsed struct {
+		KID string `json:"kid"`
+	}
+	if err := json.Unmarshal(header, &parsed); err != nil {
+		return ""
+	}
+	return parsed.KID
 }
 
 // Generate generates a new authorize code or returns an error. set secret
@@ -89,44 +165,36 @@ func (j *DefaultSigner) Generate(ctx context.Context, claims MapClaims, header M
 
 // Validate validates a token and returns its signature or an error if the token is not valid.
 func (j *DefaultSigner) Validate(ctx context.Context, token string) (string, error) {
-	key, err := j.GetPrivateKey(ctx)
+	keys, err := j.verificationKeys(ctx, token)
 	if err != nil {
 		return "", err
 	}
-
-	if t, ok := key.(*jose.JSONWebKey); ok {
-		key = t.Key
+	var lastErr error
+	for _, key := range keys {
+		sig, err := validateToken(token, key)
+		if err == nil {
+			return sig, nil
+		}
+		lastErr = err
 	}
-
-	switch t := key.(type) {
-	case *mldsa.PrivateKey:
-		return validateToken(token, t.PublicKey())
-	case jose.OpaqueSigner:
-		return validateToken(token, t.Public().Key)
-	default:
-		return "", errors.New("Unable to validate token. Invalid PrivateKey type")
-	}
+	return "", lastErr
 }
 
 // Decode will decode a JWT token
 func (j *DefaultSigner) Decode(ctx context.Context, token string) (*Token, error) {
-	key, err := j.GetPrivateKey(ctx)
+	keys, err := j.verificationKeys(ctx, token)
 	if err != nil {
 		return nil, err
 	}
-
-	if t, ok := key.(*jose.JSONWebKey); ok {
-		key = t.Key
+	var lastErr error
+	for _, key := range keys {
+		decoded, err := decodeToken(token, key)
+		if err == nil {
+			return decoded, nil
+		}
+		lastErr = err
 	}
-
-	switch t := key.(type) {
-	case *mldsa.PrivateKey:
-		return decodeToken(token, t.PublicKey())
-	case jose.OpaqueSigner:
-		return decodeToken(token, t.Public().Key)
-	default:
-		return nil, errors.New("Unable to decode token. Invalid PrivateKey type")
-	}
+	return nil, lastErr
 }
 
 // GetSignature will return the signature of a token

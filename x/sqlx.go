@@ -21,12 +21,38 @@ type JoseJSONWebKeySet struct {
 	*jose.JSONWebKeySet
 }
 
+// ParseJWKS parses a JWKS document tolerantly: keys that do not
+// parse (unknown kty, malformed members) are skipped per RFC 7517
+// section 5 instead of rejecting the whole set.
+func ParseJWKS(data []byte) (*jose.JSONWebKeySet, error) {
+	var raw struct {
+		Keys []json.RawMessage `json:"keys"`
+	}
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return nil, err
+	}
+	set := &jose.JSONWebKeySet{}
+	for _, entry := range raw.Keys {
+		var key jose.JSONWebKey
+		if err := json.Unmarshal(entry, &key); err != nil {
+			continue
+		}
+		set.Keys = append(set.Keys, key)
+	}
+	return set, nil
+}
+
 func (n *JoseJSONWebKeySet) Scan(value interface{}) error {
 	v := fmt.Sprintf("%s", value)
 	if len(v) == 0 {
 		return nil
 	}
-	return errors.WithStack(json.Unmarshal([]byte(v), n))
+	set, err := ParseJWKS([]byte(v))
+	if err != nil {
+		return errors.WithStack(err)
+	}
+	n.JSONWebKeySet = set
+	return nil
 }
 
 func (n *JoseJSONWebKeySet) Value() (driver.Value, error) {

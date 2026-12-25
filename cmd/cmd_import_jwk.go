@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"sort"
 
 	"github.com/gofrs/uuid"
 	"github.com/spf13/cobra"
@@ -54,7 +55,15 @@ the imported keys will be added to that set. Otherwise, a new set will be create
 			}
 
 			keys := map[string][]hydra.JsonWebKey{}
-			for src, stream := range streams {
+			// Deterministic import order: map iteration would make
+			// the newest (signing) key nondeterministic.
+			srcs := make([]string, 0, len(streams))
+			for src := range streams {
+				srcs = append(srcs, src)
+			}
+			sort.Strings(srcs)
+			for _, src := range srcs {
+				stream := streams[src]
 				content, err := io.ReadAll(stream)
 				if err != nil {
 					_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "Could not read from %s: %s", src, err)
@@ -114,7 +123,8 @@ the imported keys will be added to that set. Otherwise, a new set will be create
 
 			imported := make([]hydra.JsonWebKey, 0, len(keys))
 			failed := make(map[string]error)
-			for src, kk := range keys {
+			for _, src := range srcs {
+				kk := keys[src]
 				for _, k := range kk {
 					result, _, err := m.JwkAPI.SetJsonWebKey(cmd.Context(), set, k.Kid).JsonWebKey(k).Execute() //nolint:bodyclose
 					if err != nil {

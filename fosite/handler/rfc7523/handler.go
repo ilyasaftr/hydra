@@ -73,6 +73,19 @@ func (c *Handler) HandleTokenEndpointRequest(ctx context.Context, request fosite
 		return err
 	}
 
+	// cnf is reserved for server-recorded DPoP confirmation; an
+	// assertion carrying cnf is rejected, never copied.
+	rawClaims := map[string]any{}
+	if err := token.Claims(key, &rawClaims); err != nil {
+		return errorsx.WithStack(fosite.ErrInvalidGrant.
+			WithHint("Unable to verify the integrity of the 'assertion' value.").
+			WithWrap(err).WithDebug(err.Error()),
+		)
+	}
+	if _, ok := rawClaims["cnf"]; ok {
+		return errorsx.WithStack(fosite.ErrInvalidGrant.WithHint("The JWT in \"assertion\" request parameter MUST NOT contain a \"cnf\" claim."))
+	}
+
 	claims := jwt.Claims{}
 	if err := token.Claims(key, &claims); err != nil {
 		return errorsx.WithStack(fosite.ErrInvalidGrant.
@@ -83,6 +96,15 @@ func (c *Handler) HandleTokenEndpointRequest(ctx context.Context, request fosite
 
 	if err := c.validateTokenClaims(ctx, claims, key); err != nil {
 		return err
+	}
+
+	// Requested audience must be on the client allowlist; an
+	// out-of-list audience is invalid_request and the assertion is
+	// not consumed (this runs before MarkJWTUsedForTime).
+	for _, audience := range request.GetRequestedAudience() {
+		if !request.GetClient().GetAudience().Has(audience) {
+			return errorsx.WithStack(fosite.ErrInvalidRequest.WithHintf("The requested audience %q is not allowed for this client.", audience))
+		}
 	}
 
 	// A must-bind client (dpop_bound_access_tokens_required or the
@@ -309,6 +331,12 @@ func (c *Handler) validateTokenClaims(ctx context.Context, claims jwt.Claims, ke
 	if !c.Config.GetGrantTypeJWTBearerIssuedDateOptional(ctx) && claims.IssuedAt == nil {
 		return errorsx.WithStack(fosite.ErrInvalidGrant.
 			WithHint("The JWT in \"assertion\" request parameter MUST contain an \"iat\" (issued at) claim."),
+		)
+	}
+
+	if claims.IssuedAt != nil && claims.IssuedAt.Time().After(time.Now().Add(5*time.Minute)) {
+		return errorsx.WithStack(fosite.ErrInvalidGrant.
+			WithHint("The JWT in \"assertion\" request parameter contains an \"iat\" (issued at) claim more than 5 minutes in the future."),
 		)
 	}
 

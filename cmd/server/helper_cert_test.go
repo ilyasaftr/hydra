@@ -4,18 +4,12 @@
 package server_test
 
 import (
-	"bytes"
-	"crypto/rand"
-	"crypto/rsa"
 	"crypto/x509"
 	"encoding/base64"
-	"encoding/json"
 	"os"
 	"testing"
 	"time"
 
-	"github.com/go-jose/go-jose/v4"
-	"github.com/gofrs/uuid"
 	"github.com/sirupsen/logrus/hooks/test"
 	"github.com/stretchr/testify/require"
 
@@ -23,7 +17,6 @@ import (
 	"github.com/ory/x/dbal"
 	"github.com/ory/x/logrusx"
 	"github.com/ory/x/servicelocatorx"
-	"github.com/ory/x/tlsx"
 
 	"github.com/ory/hydra/v2/cmd/server"
 	"github.com/ory/hydra/v2/driver"
@@ -132,22 +125,23 @@ func TestGetOrCreateTLSCertificateBase64(t *testing.T) {
 	require.True(t, priv.Equal(tlsCert.PrivateKey))
 }
 
-func TestCreateSelfSignedCertificate(t *testing.T) {
-	// Edge TLS certificates use RSA under the browser-compatibility
-	// exception; they never sign tokens.
-	rsaKey, err := rsa.GenerateKey(rand.Reader, 2048)
+func TestGetOrCreateTLSCertificateFailsClosedWithoutCert(t *testing.T) {
+	// Self-signed fallback generation was removed (upstream v26.3.13):
+	// serve.tls.enabled without an explicit cert/key must fail closed
+	// instead of generating and persisting a hydra.https-tls key.
+	logger := logrusx.New("", "")
+	exitCode := -1
+	logger.Logger.ExitFunc = func(code int) { exitCode = code }
+	d, err := driver.New(t.Context(),
+		driver.WithConfigOptions(configx.WithValues(map[string]interface{}{
+			"dsn":               dbal.NewSQLiteTestDatabase(t),
+			"serve.tls.enabled": true,
+		})),
+		driver.WithAutoMigrate(),
+		driver.WithServiceLocatorOptions(servicelocatorx.WithLogger(logger)),
+	)
 	require.NoError(t, err)
-	keys := &jose.JSONWebKeySet{Keys: []jose.JSONWebKey{{
-		Key: rsaKey, KeyID: uuid.Must(uuid.NewV4()).String(), Algorithm: "RS256", Use: "sig",
-	}}}
-
-	private := keys.Keys[0]
-	cert, err := tlsx.CreateSelfSignedCertificate(private.Key)
-	require.NoError(t, err)
-	server.AttachCertificate(&private, cert)
-
-	var actual jose.JSONWebKeySet
-	var b bytes.Buffer
-	require.NoError(t, json.NewEncoder(&b).Encode(keys))
-	require.NoError(t, json.NewDecoder(&b).Decode(&actual))
+	getCert := server.GetOrCreateTLSCertificate(t.Context(), d, d.Config().ServeAdmin(t.Context()).TLS, "admin")
+	require.Nil(t, getCert)
+	require.Equal(t, 1, exitCode)
 }

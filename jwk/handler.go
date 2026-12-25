@@ -99,6 +99,53 @@ func NewHandler(r InternalRegistry) *Handler {
 	return &Handler{r: r}
 }
 
+// adminKeySet applies jwks.admin_api.expose_private_keys: unless
+// explicitly enabled, admin responses carry public keys only.
+func (h *Handler) adminKeySet(r *http.Request, set *jose.JSONWebKeySet) *jose.JSONWebKeySet {
+	if h.r.Config().ExposePrivateKeys(r.Context()) {
+		return ExcludeOpaquePrivateKeys(set)
+	}
+	return ExcludePrivateKeys(set)
+}
+
+// guardPublicOnlyOverwrite protects stored private keys while
+// private keys are not exposed: an incoming public-only key whose
+// public part matches the stored key keeps the stored private key
+// (read-modify-write round trip), and one whose public part differs
+// is rejected instead of silently destroying the signing key.
+func (h *Handler) guardPublicOnlyOverwrite(r *http.Request, set string, incoming []jose.JSONWebKey) error {
+	if h.r.Config().ExposePrivateKeys(r.Context()) {
+		return nil
+	}
+	existing, err := h.r.KeyManager().GetKeySet(r.Context(), set)
+	if err != nil {
+		return nil // no existing set; nothing to protect
+	}
+	stored := map[string]jose.JSONWebKey{}
+	for i := range existing.Keys {
+		if !existing.Keys[i].IsPublic() {
+			stored[existing.Keys[i].KeyID] = existing.Keys[i]
+		}
+	}
+	for i := range incoming {
+		priv, ok := stored[incoming[i].KeyID]
+		if !ok || !incoming[i].IsPublic() {
+			continue
+		}
+		want := priv.Public()
+		want.KeyID, want.Use, want.Algorithm = incoming[i].KeyID, incoming[i].Use, incoming[i].Algorithm
+		wantJSON, err1 := json.Marshal(want)
+		gotJSON, err2 := json.Marshal(incoming[i])
+		if err1 != nil || err2 != nil || string(wantJSON) != string(gotJSON) {
+			return herodot.ErrBadRequest().WithReasonf("Refusing to overwrite stored private key %q with a different public-only key while jwks.admin_api.expose_private_keys is false.", incoming[i].KeyID)
+		}
+		merged := priv
+		merged.Use, merged.Algorithm = incoming[i].Use, incoming[i].Algorithm
+		incoming[i] = merged
+	}
+	return nil
+}
+
 func (h *Handler) SetPublicRoutes(r *httprouterx.RouterPublic, corsMiddleware func(http.Handler) http.Handler) {
 	r.OPTIONS(WellKnownKeysPath, corsMiddleware(http.HandlerFunc(h.handleOptions)).ServeHTTP)
 	r.GET(WellKnownKeysPath, corsMiddleware(http.HandlerFunc(h.discoverJsonWebKeys)).ServeHTTP)
@@ -221,7 +268,7 @@ func (h *Handler) getJsonWebKey(w http.ResponseWriter, r *http.Request) {
 		h.r.Writer().WriteError(w, r, err)
 		return
 	}
-	keys = ExcludeOpaquePrivateKeys(keys)
+	keys = h.adminKeySet(r, keys)
 
 	withSet, err := keySetWithSetName(setName, keys)
 	if err != nil {
@@ -272,7 +319,7 @@ func (h *Handler) getJsonWebKeySet(w http.ResponseWriter, r *http.Request) {
 		h.r.Writer().WriteError(w, r, err)
 		return
 	}
-	keys = ExcludeOpaquePrivateKeys(keys)
+	keys = h.adminKeySet(r, keys)
 
 	withSet, err := keySetWithSetName(setName, keys)
 	if err != nil {
@@ -359,7 +406,7 @@ func (h *Handler) createJsonWebKeySet(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if keys, err := h.r.KeyManager().GenerateAndPersistKeySet(r.Context(), set, keyRequest.KeyID, keyRequest.Algorithm, keyRequest.Use); err == nil {
-		keys = ExcludeOpaquePrivateKeys(keys)
+		keys = h.adminKeySet(r, keys)
 		h.r.Writer().WriteCreated(w, r, urlx.AppendPaths(h.r.Config().IssuerURL(r.Context()), "keys", url.PathEscape(set)).String(), keys)
 	} else {
 		h.r.Writer().WriteError(w, r, err)
@@ -420,12 +467,17 @@ func (h *Handler) setJsonWebKeySet(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	if err := h.guardPublicOnlyOverwrite(r, set, keySet.Keys); err != nil {
+		h.r.Writer().WriteError(w, r, errors.WithStack(err))
+		return
+	}
+
 	if err := h.r.KeyManager().UpdateKeySet(r.Context(), set, &keySet); err != nil {
 		h.r.Writer().WriteError(w, r, err)
 		return
 	}
 
-	h.r.Writer().Write(w, r, &keySet)
+	h.r.Writer().Write(w, r, h.adminKeySet(r, &keySet))
 }
 
 // Set JSON Web Key Request
@@ -489,12 +541,17 @@ func (h *Handler) adminUpdateJsonWebKey(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
+	if err := h.guardPublicOnlyOverwrite(r, set, []jose.JSONWebKey{key}); err != nil {
+		h.r.Writer().WriteError(w, r, errors.WithStack(err))
+		return
+	}
+
 	if err := h.r.KeyManager().UpdateKey(r.Context(), set, &key); err != nil {
 		h.r.Writer().WriteError(w, r, err)
 		return
 	}
 
-	h.r.Writer().Write(w, r, key)
+	h.r.Writer().Write(w, r, h.adminKeySet(r, &jose.JSONWebKeySet{Keys: []jose.JSONWebKey{key}}).Keys[0])
 }
 
 // Delete JSON Web Key Set Parameters

@@ -62,7 +62,7 @@ func (s *Session) GetJWTClaims() jwt.JWTClaimsContainer {
 	allowedClaimsFromConfigWithoutReserved := slices.DeleteFunc(s.AllowedTopLevelClaims, func(s string) bool {
 		switch s {
 		// these claims are reserved and should not be overridden
-		case "iss", "sub", "aud", "exp", "nbf", "iat", "jti", "client_id", "scp", "ext":
+		case "iss", "sub", "aud", "exp", "nbf", "iat", "jti", "client_id", "scp", "ext", "cnf":
 			return true
 		}
 		return false

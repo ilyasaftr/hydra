@@ -98,7 +98,7 @@ func TestCORSOptions(t *testing.T) {
 		AllowedOrigins:   []string{},
 		AllowedMethods:   []string{"POST", "GET", "PUT", "PATCH", "DELETE", "CONNECT", "HEAD", "OPTIONS", "TRACE"},
 		AllowedHeaders:   []string{"Accept", "Content-Type", "Content-Length", "Accept-Language", "Content-Language", "Authorization", "DPoP"},
-		ExposedHeaders:   []string{"Cache-Control", "Expires", "Last-Modified", "Pragma", "Content-Length", "Content-Language", "Content-Type", "DPoP-Nonce"},
+		ExposedHeaders:   []string{"Cache-Control", "Expires", "Last-Modified", "Pragma", "Content-Length", "Content-Language", "Content-Type", "DPoP-Nonce", "WWW-Authenticate"},
 		AllowCredentials: true,
 	}, conf)
 }

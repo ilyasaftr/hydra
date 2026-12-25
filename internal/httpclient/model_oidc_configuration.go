@@ -83,6 +83,8 @@ type OidcConfiguration struct {
 	TokenEndpoint string `json:"token_endpoint"`
 	// OAuth 2.0 Supported Client Authentication Methods  JSON array containing a list of Client Authentication methods supported by this Token Endpoint. The options are client_secret_post, client_secret_basic, client_secret_jwt, and private_key_jwt, as described in Section 9 of OpenID Connect Core 1.0
 	TokenEndpointAuthMethodsSupported []string `json:"token_endpoint_auth_methods_supported,omitempty"`
+	// OAuth 2.0 Supported Client Authentication Signing Algorithms  JSON array containing a list of the JWS signing algorithms (alg values) supported by the Token Endpoint for the signature on the JWT used to authenticate the client at the Token Endpoint for the private_key_jwt and client_secret_jwt authentication methods.
+	TokenEndpointAuthSigningAlgValuesSupported []string `json:"token_endpoint_auth_signing_alg_values_supported,omitempty"`
 	// OpenID Connect Userinfo URL  URL of the OP's UserInfo Endpoint.
 	UserinfoEndpoint *string `json:"userinfo_endpoint,omitempty"`
 	// OpenID Connect User Userinfo Signing Algorithm  Algorithm used to sign OpenID Connect Userinfo Responses.
@@ -1008,6 +1010,36 @@ func (o *OidcConfiguration) SetTokenEndpointAuthMethodsSupported(v []string) {
 	o.TokenEndpointAuthMethodsSupported = v
 }
 
+// GetTokenEndpointAuthSigningAlgValuesSupported returns the TokenEndpointAuthSigningAlgValuesSupported field value if set, zero value otherwise.
+func (o *OidcConfiguration) GetTokenEndpointAuthSigningAlgValuesSupported() []string {
+	if o == nil || IsNil(o.TokenEndpointAuthSigningAlgValuesSupported) {
+		var ret []string
+		return ret
+	}
+	return o.TokenEndpointAuthSigningAlgValuesSupported
+}
+
+// GetTokenEndpointAuthSigningAlgValuesSupportedOk returns a tuple with the TokenEndpointAuthSigningAlgValuesSupported field value if set, nil otherwise
+func (o *OidcConfiguration) GetTokenEndpointAuthSigningAlgValuesSupportedOk() ([]string, bool) {
+	if o == nil || IsNil(o.TokenEndpointAuthSigningAlgValuesSupported) {
+		return nil, false
+	}
+	return o.TokenEndpointAuthSigningAlgValuesSupported, true
+}
+
+// HasTokenEndpointAuthSigningAlgValuesSupported returns a boolean if a field has been set.
+func (o *OidcConfiguration) HasTokenEndpointAuthSigningAlgValuesSupported() bool {
+	if o != nil && !IsNil(o.TokenEndpointAuthSigningAlgValuesSupported) {
+		return true
+	}
+	return false
+}
+
+// SetTokenEndpointAuthSigningAlgValuesSupported gets a reference to the given []string and assigns it to the TokenEndpointAuthSigningAlgValuesSupported field.
+func (o *OidcConfiguration) SetTokenEndpointAuthSigningAlgValuesSupported(v []string) {
+	o.TokenEndpointAuthSigningAlgValuesSupported = v
+}
+
 // GetUserinfoEndpoint returns the UserinfoEndpoint field value if set, zero value otherwise.
 func (o *OidcConfiguration) GetUserinfoEndpoint() string {
 	if o == nil || IsNil(o.UserinfoEndpoint) {
@@ -1180,6 +1212,9 @@ func (o OidcConfiguration) ToMap() (map[string]interface{}, error) {
 	toSerialize["token_endpoint"] = o.TokenEndpoint
 	if !IsNil(o.TokenEndpointAuthMethodsSupported) {
 		toSerialize["token_endpoint_auth_methods_supported"] = o.TokenEndpointAuthMethodsSupported
+	}
+	if !IsNil(o.TokenEndpointAuthSigningAlgValuesSupported) {
+		toSerialize["token_endpoint_auth_signing_alg_values_supported"] = o.TokenEndpointAuthSigningAlgValuesSupported
 	}
 	if !IsNil(o.UserinfoEndpoint) {
 		toSerialize["userinfo_endpoint"] = o.UserinfoEndpoint

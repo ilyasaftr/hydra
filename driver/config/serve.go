@@ -61,6 +61,7 @@ var defaultCORSOptions = cors.Options{
 		"Content-Language",
 		"Content-Type",
 		"DPoP-Nonce",
+		"WWW-Authenticate",
 	},
 	AllowCredentials: true,
 }

@@ -370,10 +370,14 @@ func (p *Persister) deleteSessionByRequestID(ctx context.Context, id string, tab
 
 func (p *Persister) flushInactiveTokens(ctx context.Context, notAfter time.Time, limit int, batchSize int, table tableName, lifespan time.Duration) (err error) {
 	/* #nosec G201 table is static */
-	// The value of notAfter should be the minimum between input parameter and token max expire based on its configured age
-	requestMaxExpire := time.Now().Add(-lifespan)
-	if requestMaxExpire.Before(notAfter) {
-		notAfter = requestMaxExpire
+	// Delete by the token row own expiry, not by requested_at plus the
+	// global lifespan: a per-client longer TTL (or a DPoP-bound refresh
+	// token whose expiry slid on use) must not be janitored while still
+	// valid. notAfter is the keep-if-younger cutoff. Rows without a
+	// denormalized expiry (legacy) fall back to requested_at + lifespan.
+	legacyCutoff := time.Now().Add(-lifespan)
+	if legacyCutoff.After(notAfter) {
+		legacyCutoff = notAfter
 	}
 
 	totalDeletedCount := 0
@@ -386,9 +390,10 @@ func (p *Persister) flushInactiveTokens(ctx context.Context, notAfter time.Time,
 		// The outer SELECT is necessary because our version of MySQL doesn't yet support 'LIMIT & IN/ALL/ANY/SOME subquery
 		deletedRecords, err = p.Connection(ctx).RawQuery(
 			fmt.Sprintf(`DELETE FROM %s WHERE signature in (
-				SELECT signature FROM (SELECT signature FROM %s hoa WHERE requested_at < ? and nid = ? ORDER BY requested_at LIMIT %d ) as s
+				SELECT signature FROM (SELECT signature FROM %s hoa WHERE ((expires_at IS NOT NULL AND expires_at < ?) OR (expires_at IS NULL AND requested_at < ?)) and nid = ? ORDER BY requested_at LIMIT %d ) as s
 			)`, OAuth2RequestSQL{Table: table}.TableName(), OAuth2RequestSQL{Table: table}.TableName(), d),
 			notAfter.UTC(),
+			legacyCutoff.UTC(),
 			p.NetworkID(ctx),
 		).ExecWithCount()
 		totalDeletedCount += deletedRecords

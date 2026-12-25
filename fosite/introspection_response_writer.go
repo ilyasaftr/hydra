@@ -200,7 +200,7 @@ func (f *Fosite) WriteIntrospectionResponse(ctx context.Context, rw http.Respons
 		for name, value := range extraClaims {
 			switch name {
 			// We do not allow these to be set through extra claims.
-			case "exp", "client_id", "scope", "iat", "sub", "aud", "username", "token_type":
+			case "exp", "client_id", "scope", "iat", "sub", "aud", "username", "token_type", "cnf":
 				continue
 			default:
 				response[name] = value
@@ -237,7 +237,7 @@ func (f *Fosite) WriteIntrospectionResponse(ctx context.Context, rw http.Respons
 		response["token_type"] = DPoPAccessToken
 		if formJKT := r.GetAccessRequester().GetRequestForm().Get(DPoPJKTFormParameter); formJKT != "" {
 			response["cnf"] = map[string]interface{}{DPoPConfirmationMember: formJKT}
-		} else if _, ok := response["cnf"]; !ok {
+		} else {
 			response["cnf"] = map[string]interface{}{DPoPConfirmationMember: jkt}
 		}
 	}

@@ -133,6 +133,9 @@ const (
 	KeyTokenHook                                 = "oauth2.token_hook"         // #nosec G101
 	KeyDevelopmentMode                           = "dev"
 	KeyFeatureFlagsLegacyAllowInsecureOrigins    = "feature_flags.legacy_allow_insecure_origins"
+	KeyFeatureFlagsStrictClientAssertions        = "feature_flags.strict_client_assertions"
+	KeyGrantTypesDisabled                        = "oauth2.grant_types_disabled"
+	KeyJWKSAdminAPIExposePrivateKeys             = "jwks.admin_api.expose_private_keys"
 )
 
 const DSNMemory = "memory"
@@ -702,6 +705,26 @@ func (p *DefaultProvider) CGroupsV1AutoMaxProcsEnabled() bool {
 
 func (p *DefaultProvider) GrantAllClientCredentialsScopesPerDefault(ctx context.Context) bool {
 	return p.getProvider(ctx).Bool(KeyGrantAllClientCredentialsScopesPerDefault)
+}
+
+// StrictClientAssertions enforces RFC 10070 client-assertion rules:
+// aud is the issuer identifier as sole audience and typ is restricted.
+// Defaults to true; setting it false restores token-endpoint-URL aud.
+func (p *DefaultProvider) StrictClientAssertions(ctx context.Context) bool {
+	return p.getProvider(ctx).BoolF(KeyFeatureFlagsStrictClientAssertions, true)
+}
+
+// GrantTypesDisabled lists grant types that cannot be registered on
+// clients and are omitted from discovery.
+func (p *DefaultProvider) GrantTypesDisabled(ctx context.Context) []string {
+	return p.getProvider(ctx).Strings(KeyGrantTypesDisabled)
+}
+
+// ExposePrivateKeys controls whether the admin keys API returns
+// private key material. Defaults to false (secure divergence from
+// upstream, where the default is true).
+func (p *DefaultProvider) ExposePrivateKeys(ctx context.Context) bool {
+	return p.getProvider(ctx).BoolF(KeyJWKSAdminAPIExposePrivateKeys, false)
 }
 
 func (p *DefaultProvider) HSMEnabled() bool {

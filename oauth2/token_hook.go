@@ -153,6 +153,12 @@ func executeHookAndUpdateSession(ctx context.Context, reg httpx.ClientProvider, 
 
 	reqlog.AccumulateExternalLatency(ctx, time.Since(t0)) // body read
 
+	// cnf is reserved for the server-recorded DPoP confirmation; a
+	// hook-supplied cnf must not spoof sender-constraint. Populate
+	// handlers re-assert the real binding after hooks run.
+	delete(respBody.Session.AccessToken, "cnf")
+	delete(respBody.Session.IDToken, "cnf")
+
 	// Overwrite existing session data (extra claims).
 	session.Extra = respBody.Session.AccessToken
 	idTokenClaims := session.IDTokenClaims()

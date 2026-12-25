@@ -485,6 +485,12 @@ func (f *Flow) HandleConsentRequest(r *AcceptOAuth2ConsentRequest) error {
 	}
 
 	if r.Session != nil {
+		// cnf is reserved for the server-recorded DPoP confirmation
+		// (RFC 7800 / RFC 9449): a consent-supplied cnf must never
+		// spoof sender-constraint in the access token, ID token, or
+		// userinfo response.
+		delete(r.Session.IDToken, "cnf")
+		delete(r.Session.AccessToken, "cnf")
 		f.SessionIDToken = r.Session.IDToken
 		f.SessionAccessToken = r.Session.AccessToken
 	}

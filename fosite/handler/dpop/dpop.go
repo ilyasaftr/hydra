@@ -432,6 +432,53 @@ func BindDirectGrant(ctx context.Context, storage, config any, request fosite.Ac
 	return nil
 }
 
+// BindOnProofIfPresented binds an unbound grant when the client
+// presents a DPoP proof at the token endpoint (upstream opt-in
+// semantics): a presented proof is never silently ignored in favor
+// of bearer tokens. No proof leaves the grant unbound. code is set
+// for authorization-code redemption, where a presented proof must
+// also carry the c_s512 code hash.
+func BindOnProofIfPresented(ctx context.Context, storage, config any, request fosite.AccessRequester, code string) error {
+	headers := HeadersFromContext(ctx)
+	if len(headers) == 0 {
+		// No proof: a client-supplied dpop_jkt must not invent a binding.
+		request.GetRequestForm().Del(fosite.DPoPJKTFormParameter)
+		return nil
+	}
+	thumbprint, err := verifyProof(ctx, storage, config, headers, Expectation{
+		ClientID:        request.GetClient().GetID(),
+		HTU:             IssuerEndpoint(ctx, config, TokenPath),
+		Code:            code,
+		RequireCodeHash: code != "",
+		RequireNonce:    Policy(ctx, config).ReplayProtection == "nonce",
+	}, time.Now().UTC())
+	if err != nil {
+		return MapProofError(err)
+	}
+	request.GetRequestForm().Set(fosite.DPoPJKTFormParameter, thumbprint)
+	fosite.SetDPoPConfirmation(request.GetSession(), thumbprint)
+	return nil
+}
+
+// VerifyResourceProof verifies a DPoP proof presented to a resource
+// endpoint Hydra itself serves (userinfo, credentials): the proof
+// must be from the bound key, for this method and endpoint URL, and
+// carry ath#S512 over the access token.
+func VerifyResourceProof(ctx context.Context, storage, config any, clientID, boundJKT, method, path, accessToken string) error {
+	sum := sha512.Sum512([]byte(accessToken))
+	err := VerifyProof(ctx, storage, config, HeadersFromContext(ctx), Expectation{
+		ClientID:        clientID,
+		HTU:             IssuerEndpoint(ctx, config, path),
+		HTM:             method,
+		BoundJKT:        boundJKT,
+		AccessTokenHash: base64.RawURLEncoding.EncodeToString(sum[:]),
+	}, time.Now().UTC())
+	if err != nil {
+		return MapProofError(err)
+	}
+	return nil
+}
+
 // IssuerEndpoint derives the public endpoint URL for path from the configured
 // issuer URL. It returns "" if no usable issuer is configured, in which case
 // proof verification fails closed.
@@ -472,6 +519,12 @@ type Expectation struct {
 	// redemption in nonce replay-protection mode, and never at device
 	// authorization time.
 	RequireNonce bool
+	// HTM is the HTTP method the proof must be made for. Empty means
+	// POST (token endpoint); resource endpoints pass their own method.
+	HTM string
+	// AccessTokenHash, when set, requires an ath#S512 claim equal to
+	// the base64url SHA-512 of the access token (resource endpoints).
+	AccessTokenHash string
 }
 
 // VerifyProof checks the single DPoP header value against exp and, on
@@ -560,7 +613,14 @@ func verifyProof(ctx context.Context, storage, config any, headers []string, exp
 	}
 	// Namespaced by thumbprint so one key cannot burn another key's jtis.
 	key := "dpop:" + thumbprint + ":" + claims.jti
-	if err := blacklist.SetClientAssertionJWT(ctx, key, claims.iat.Add(proofBlacklist)); err != nil {
+	// Retention must cover the whole acceptance window plus margin:
+	// if proof_max_age is raised, a fixed short retention would let
+	// the jti row expire while the proof is still acceptable.
+	retention := proofBlacklist
+	if window := cfg.ProofMaxAge + cfg.ProofMaxSkew + time.Hour; window > retention {
+		retention = window
+	}
+	if err := blacklist.SetClientAssertionJWT(ctx, key, claims.iat.Add(retention)); err != nil {
 		if errors.Is(err, fosite.ErrJTIKnown) {
 			return "", ErrReplay
 		}
@@ -674,6 +734,8 @@ type proofClaims struct {
 	hasNBF   bool
 	cS512    string
 	hasCS    bool
+	athS512  string
+	hasAth   bool
 	nonce    string
 	hasNonce bool
 }
@@ -684,12 +746,12 @@ func parseProofClaims(payload []byte) (*proofClaims, error) {
 		return nil, fmt.Errorf("parse dpop proof claims: %w", err)
 	}
 	for name := range raw {
-		if !slices.Contains([]string{"jti", "htm", "htu", "iat", "exp", "nbf", "c_s512", "nonce"}, name) {
+		if !slices.Contains([]string{"jti", "htm", "htu", "iat", "exp", "nbf", "c_s512", "nonce", "ath#S512"}, name) {
 			return nil, fmt.Errorf("dpop proof claim %q is not allowed", name)
 		}
 	}
 	c := &proofClaims{}
-	for name, dst := range map[string]*string{"jti": &c.jti, "htm": &c.htm, "htu": &c.htu, "c_s512": &c.cS512, "nonce": &c.nonce} {
+	for name, dst := range map[string]*string{"jti": &c.jti, "htm": &c.htm, "htu": &c.htu, "c_s512": &c.cS512, "nonce": &c.nonce, "ath#S512": &c.athS512} {
 		if v, ok := raw[name]; ok {
 			if err := json.Unmarshal(v, dst); err != nil {
 				return nil, fmt.Errorf("dpop proof claim %q must be a string", name)
@@ -697,6 +759,7 @@ func parseProofClaims(payload []byte) (*proofClaims, error) {
 		}
 	}
 	_, c.hasCS = raw["c_s512"]
+	_, c.hasAth = raw["ath#S512"]
 	_, c.hasNonce = raw["nonce"]
 	if c.hasNonce && (c.nonce == "" || len(c.nonce) > maxJTICharCount) {
 		return nil, errors.New("dpop proof nonce is empty or too long")
@@ -726,8 +789,19 @@ func (c *proofClaims) validate(exp Expectation, now time.Time, cfg fosite.DPoPCo
 	if c.jti == "" || len(c.jti) > maxJTICharCount {
 		return errors.New("dpop proof jti is missing or too long")
 	}
-	if c.htm != http.MethodPost {
-		return errors.New("dpop proof htm must be POST")
+	wantHTM := exp.HTM
+	if wantHTM == "" {
+		wantHTM = http.MethodPost
+	}
+	if c.htm != wantHTM {
+		return errors.New("dpop proof htm does not match the request method")
+	}
+	if exp.AccessTokenHash == "" {
+		if c.hasAth {
+			return errors.New("dpop proof ath#S512 is not applicable for this request")
+		}
+	} else if !c.hasAth || subtle.ConstantTimeCompare([]byte(c.athS512), []byte(exp.AccessTokenHash)) != 1 {
+		return errors.New("dpop proof ath#S512 does not match the access token")
 	}
 	if c.htu != exp.HTU {
 		return errors.New("dpop proof htu does not match the endpoint URL")

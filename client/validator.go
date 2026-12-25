@@ -5,6 +5,8 @@ package client
 
 import (
 	"context"
+	"crypto/ed25519"
+	"crypto/rsa"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -13,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/go-jose/go-jose/v4"
 	"github.com/hashicorp/go-retryablehttp"
 	"github.com/pkg/errors"
 
@@ -44,6 +47,12 @@ func NewValidator(r validatorRegistry) *Validator {
 }
 
 func (v *Validator) Validate(ctx context.Context, c *Client) error {
+	for _, gt := range c.GetGrantTypes() {
+		if slices.Contains(v.r.Config().GrantTypesDisabled(ctx), gt) {
+			return errors.WithStack(ErrInvalidClientMetadata.WithHintf("Grant type %q is disabled by configuration and cannot be registered.", gt))
+		}
+	}
+
 	// Retired legacy CLI scopes must never be registered on any
 	// client: the canonical scope set is the exact bundle list and
 	// authorize would otherwise proceed with a dead grant.
@@ -72,6 +81,9 @@ func (v *Validator) Validate(ctx context.Context, c *Client) error {
 		for _, k := range jsonWebKeys.Keys {
 			if !k.Valid() {
 				return errors.WithStack(ErrInvalidClientMetadata.WithHint("Invalid JSON web key in set."))
+			}
+			if err := strictJWKCheck(k); err != nil {
+				return errors.WithStack(err)
 			}
 		}
 	}
@@ -343,5 +355,38 @@ func (v *Validator) ValidateSectorIdentifierURL(ctx context.Context, location st
 		}
 	}
 
+	return nil
+}
+
+// strictJWKCheck applies the upstream v26.4.10 strict JWK rules to
+// client-registered keys: RSA modulus 2048-4096 bits, Ed25519 key
+// sizes exact, HMAC (oct) keys at least 256 bits. Base64url padding
+// is rejected at JSON decode time by go-jose.
+func strictJWKCheck(k jose.JSONWebKey) error {
+	switch key := k.Key.(type) {
+	case *rsa.PublicKey:
+		if bits := key.N.BitLen(); bits < 2048 || bits > 4096 {
+			return ErrInvalidClientMetadata.WithHintf("RSA key size %d bits is outside the allowed 2048-4096 range.", bits)
+		}
+	case *rsa.PrivateKey:
+		if bits := key.N.BitLen(); bits < 2048 || bits > 4096 {
+			return ErrInvalidClientMetadata.WithHintf("RSA key size %d bits is outside the allowed 2048-4096 range.", bits)
+		}
+		if err := key.Validate(); err != nil {
+			return ErrInvalidClientMetadata.WithHint("Invalid RSA private key in set.")
+		}
+	case ed25519.PublicKey:
+		if len(key) != ed25519.PublicKeySize {
+			return ErrInvalidClientMetadata.WithHint("Invalid Ed25519 public key length in set.")
+		}
+	case ed25519.PrivateKey:
+		if len(key) != ed25519.PrivateKeySize {
+			return ErrInvalidClientMetadata.WithHint("Invalid Ed25519 private key length in set.")
+		}
+	case []byte: // oct / HMAC
+		if len(key) < 32 {
+			return ErrInvalidClientMetadata.WithHint("HMAC key in set is shorter than 256 bits.")
+		}
+	}
 	return nil
 }

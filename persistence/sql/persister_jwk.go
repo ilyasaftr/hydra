@@ -6,6 +6,7 @@ package sql
 import (
 	"context"
 	"encoding/json"
+	"time"
 
 	"github.com/go-jose/go-jose/v4"
 	"github.com/gofrs/uuid"
@@ -137,11 +138,36 @@ func (p *JWKPersister) UpdateKeySet(ctx context.Context, set string, keySet *jos
 	defer otelx.End(span, &err)
 
 	return p.D.BasePersister().Transaction(ctx, func(ctx context.Context, c *pop.Connection) error {
+		// Preserve each existing key's created_at across the rewrite
+		// so key order (newest first = signing key) cannot change and
+		// re-promote the oldest key when timestamps tie.
+		var existing jwk.SQLDataRows
+		if err := p.D.BasePersister().QueryWithNetwork(ctx).Where("sid = ?", set).All(&existing); err != nil {
+			return sqlcon.HandleError(err)
+		}
+		createdAt := map[string]time.Time{}
+		for _, row := range existing {
+			createdAt[row.KID] = row.CreatedAt
+		}
 		if err := p.DeleteKeySet(ctx, set); err != nil {
 			return err
 		}
-		if err := p.AddKeySet(ctx, set, keySet); err != nil {
-			return err
+		for _, key := range keySet.Keys {
+			out, err := json.Marshal(key)
+			if err != nil {
+				return errors.WithStack(err)
+			}
+			encrypted, err := aead.NewAESGCM(p.D.Config()).Encrypt(ctx, out, nil)
+			if err != nil {
+				return err
+			}
+			row := &jwk.SQLData{Set: set, KID: key.KeyID, Version: 0, Key: encrypted}
+			if ts, ok := createdAt[key.KeyID]; ok {
+				row.CreatedAt = ts
+			}
+			if err := p.D.BasePersister().CreateWithNetwork(ctx, row); err != nil {
+				return sqlcon.HandleError(err)
+			}
 		}
 		return nil
 	})

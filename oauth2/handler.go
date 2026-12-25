@@ -359,6 +359,13 @@ type oidcConfiguration struct {
 	// client_secret_post, client_secret_basic, client_secret_jwt, and private_key_jwt, as described in Section 9 of OpenID Connect Core 1.0
 	TokenEndpointAuthMethodsSupported []string `json:"token_endpoint_auth_methods_supported"`
 
+	// OAuth 2.0 Supported Client Authentication Signing Algorithms
+	//
+	// JSON array containing a list of the JWS signing algorithms (alg values) supported by the Token Endpoint
+	// for the signature on the JWT used to authenticate the client at the Token Endpoint for the
+	// private_key_jwt and client_secret_jwt authentication methods.
+	TokenEndpointAuthSigningAlgValuesSupported []string `json:"token_endpoint_auth_signing_alg_values_supported"`
+
 	// OpenID Connect Supported Userinfo Signing Algorithm
 	//
 	// 	JSON array containing a list of the JWS [JWS] signing algorithms (alg values) [JWA] supported by the UserInfo Endpoint to encode the Claims in a JWT [JWT].
@@ -461,12 +468,12 @@ type oidcConfiguration struct {
 	// Clients may bind an authorization code or device code to a DPoP key
 	// by sending the dpop_jkt authorization request parameter; clients
 	// listed in the dpop_required_clients configuration must do so.
-	DPoPSigningAlgValuesSupported []string `json:"dpop_signing_alg_values_supported"`
+	DPoPSigningAlgValuesSupported []string `json:"dpop_signing_alg_values_supported,omitempty"`
 
 	// DPoP JKT Methods Supported (draft-skokan-oauth-additional-hashes-04):
 	// hash methods accepted for the dpop_jkt binding parameter. Only
 	// S512; empty when DPoP is disabled.
-	DPoPJKTMethodsSupported []string `json:"dpop_jkt_methods_supported"`
+	DPoPJKTMethodsSupported []string `json:"dpop_jkt_methods_supported,omitempty"`
 
 	// OpenID Connect Verifiable Credentials Endpoint
 	//
@@ -511,14 +518,26 @@ type CredentialSupportedDraft00 struct {
 func dpopDiscoveryAlgs(ctx context.Context, c *config.DefaultProvider) []string {
 	cfg := dpop.Policy(ctx, c)
 	if !cfg.Enabled {
-		return []string{}
+		return nil
 	}
 	return cfg.AllowedAlgorithms
 }
 
+func grantTypesSupported(ctx context.Context, c *config.DefaultProvider) []string {
+	all := []string{"authorization_code", "implicit", "client_credentials", "refresh_token", "urn:ietf:params:oauth:grant-type:device_code"}
+	disabled := c.GrantTypesDisabled(ctx)
+	out := make([]string, 0, len(all))
+	for _, gt := range all {
+		if !slices.Contains(disabled, gt) {
+			out = append(out, gt)
+		}
+	}
+	return out
+}
+
 func dpopJKTMethodsDiscovery(ctx context.Context, c *config.DefaultProvider) []string {
 	if !dpop.Policy(ctx, c).Enabled {
-		return []string{}
+		return nil
 	}
 	return []string{"S512"}
 }
@@ -562,35 +581,36 @@ func (h *Handler) discoverOidcConfiguration(w http.ResponseWriter, r *http.Reque
 		}
 	}
 	h.r.Writer().Write(w, r, &oidcConfiguration{
-		Issuer:                                 h.c.IssuerURL(ctx).String(),
-		AuthURL:                                h.c.OAuth2AuthURL(ctx).String(),
-		DeviceAuthorizationURL:                 h.c.OAuth2DeviceAuthorisationURL(ctx).String(),
-		TokenURL:                               h.c.OAuth2TokenURL(ctx).String(),
-		JWKsURI:                                h.c.JWKSURL(ctx).String(),
-		RevocationEndpoint:                     urlx.AppendPaths(h.c.IssuerURL(ctx), RevocationPath).String(),
-		RegistrationEndpoint:                   h.c.OAuth2ClientRegistrationURL(ctx).String(),
-		SubjectTypes:                           h.c.SubjectTypesSupported(ctx),
-		ResponseTypes:                          []string{"code", "code id_token", "id_token", "token id_token", "token", "token id_token code"},
-		ClaimsSupported:                        h.c.OIDCDiscoverySupportedClaims(ctx),
-		ScopesSupported:                        h.c.OIDCDiscoverySupportedScope(ctx),
-		UserinfoEndpoint:                       h.c.OIDCDiscoveryUserinfoEndpoint(ctx).String(),
-		TokenEndpointAuthMethodsSupported:      []string{"client_secret_post", "client_secret_basic", "private_key_jwt", "none"},
-		IDTokenSigningAlgValuesSupported:       signingAlgs,
-		IDTokenSignedResponseAlg:               signingAlgs,
-		UserinfoSignedResponseAlg:              signingAlgs,
-		GrantTypesSupported:                    []string{"authorization_code", "implicit", "client_credentials", "refresh_token", "urn:ietf:params:oauth:grant-type:device_code"},
-		ResponseModesSupported:                 []string{"query", "fragment", "form_post"},
-		UserinfoSigningAlgValuesSupported:      signingAlgs,
-		RequestParameterSupported:              true,
-		RequestURIParameterSupported:           true,
-		RequireRequestURIRegistration:          true,
-		BackChannelLogoutSupported:             true,
-		BackChannelLogoutSessionSupported:      true,
-		FrontChannelLogoutSupported:            true,
-		FrontChannelLogoutSessionSupported:     true,
-		EndSessionEndpoint:                     urlx.AppendPaths(h.c.IssuerURL(ctx), LogoutPath).String(),
-		RequestObjectSigningAlgValuesSupported: signingAlgs,
-		CodeChallengeMethodsSupported:          []string{"S512"},
+		Issuer:                            h.c.IssuerURL(ctx).String(),
+		AuthURL:                           h.c.OAuth2AuthURL(ctx).String(),
+		DeviceAuthorizationURL:            h.c.OAuth2DeviceAuthorisationURL(ctx).String(),
+		TokenURL:                          h.c.OAuth2TokenURL(ctx).String(),
+		JWKsURI:                           h.c.JWKSURL(ctx).String(),
+		RevocationEndpoint:                urlx.AppendPaths(h.c.IssuerURL(ctx), RevocationPath).String(),
+		RegistrationEndpoint:              h.c.OAuth2ClientRegistrationURL(ctx).String(),
+		SubjectTypes:                      h.c.SubjectTypesSupported(ctx),
+		ResponseTypes:                     []string{"code", "code id_token", "id_token", "token id_token", "token", "token id_token code"},
+		ClaimsSupported:                   h.c.OIDCDiscoverySupportedClaims(ctx),
+		ScopesSupported:                   h.c.OIDCDiscoverySupportedScope(ctx),
+		UserinfoEndpoint:                  h.c.OIDCDiscoveryUserinfoEndpoint(ctx).String(),
+		TokenEndpointAuthMethodsSupported: []string{"client_secret_post", "client_secret_basic", "private_key_jwt", "none"},
+		TokenEndpointAuthSigningAlgValuesSupported: []string{fosite.SigningAlgorithm},
+		IDTokenSigningAlgValuesSupported:           signingAlgs,
+		IDTokenSignedResponseAlg:                   signingAlgs,
+		UserinfoSignedResponseAlg:                  signingAlgs,
+		GrantTypesSupported:                        grantTypesSupported(ctx, h.c),
+		ResponseModesSupported:                     []string{"query", "fragment", "form_post"},
+		UserinfoSigningAlgValuesSupported:          signingAlgs,
+		RequestParameterSupported:                  true,
+		RequestURIParameterSupported:               true,
+		RequireRequestURIRegistration:              true,
+		BackChannelLogoutSupported:                 true,
+		BackChannelLogoutSessionSupported:          true,
+		FrontChannelLogoutSupported:                true,
+		FrontChannelLogoutSessionSupported:         true,
+		EndSessionEndpoint:                         urlx.AppendPaths(h.c.IssuerURL(ctx), LogoutPath).String(),
+		RequestObjectSigningAlgValuesSupported:     signingAlgs,
+		CodeChallengeMethodsSupported:              []string{"S512"},
 		// Advertised from oauth2.dpop.*: dpop_jkt binding is honored
 		// opt-in for every client, not only for the clients required
 		// to use it, so the capability exists whether or not any
@@ -695,10 +715,54 @@ type _ struct {
 //
 //	Extensions:
 //	  x-ory-ratelimit-bucket: hydra-public-medium
+//
+// introspectResourceToken introspects the access token presented to a
+// resource endpoint Hydra itself serves (userinfo, credentials) and
+// enforces sender-constraint: a DPoP-bound token is accepted only via
+// the DPoP authorization scheme with a fresh proof from the bound key
+// (ath#S512 over the token); presented as Bearer/query/form it is
+// rejected. An unbound token presented via the DPoP scheme is also
+// rejected. Bound tokens fail closed while DPoP is disabled.
+func (h *Handler) introspectResourceToken(w http.ResponseWriter, r *http.Request, path string) (fosite.TokenUse, fosite.AccessRequester, string, error) {
+	ctx := r.Context()
+	scheme, token := "", fosite.AccessTokenFromRequest(r)
+	if auth := r.Header.Get("Authorization"); auth != "" {
+		if parts := strings.SplitN(auth, " ", 2); len(parts) == 2 {
+			scheme = parts[0]
+			if strings.EqualFold(scheme, "dpop") {
+				token = parts[1]
+			}
+		}
+	}
+	session := NewSessionWithCustomClaims(ctx, h.c, "")
+	tokenType, ar, err := h.r.OAuth2Provider().IntrospectToken(ctx, token, fosite.AccessToken, session)
+	if err != nil {
+		return "", nil, token, err
+	}
+	boundJKT := fosite.DPoPBoundJKT(ar)
+	if boundJKT == "" {
+		if strings.EqualFold(scheme, "dpop") {
+			return "", nil, token, fosite.ErrInvalidGrant.WithHint("The access token is not DPoP-bound; present it with the Bearer scheme.")
+		}
+		return tokenType, ar, token, nil
+	}
+	if !dpop.Policy(ctx, h.c).Enabled {
+		return "", nil, token, fosite.ErrInvalidGrant.WithHint("The access token is DPoP-bound but DPoP is disabled.")
+	}
+	if !strings.EqualFold(scheme, "dpop") {
+		w.Header().Set("WWW-Authenticate", `DPoP error="invalid_token", error_description="The access token is DPoP-bound; present it with the DPoP scheme and a proof."`)
+		return "", nil, token, fosite.ErrInvalidGrant.WithHint("The access token is DPoP-bound; present it with the DPoP scheme and a proof.")
+	}
+	proofCtx := context.WithValue(ctx, fosite.RequestContextKey, r)
+	if err := dpop.VerifyResourceProof(proofCtx, h.r.OAuth2Storage(), h.c, ar.GetClient().GetID(), boundJKT, r.Method, path, token); err != nil {
+		return "", nil, token, err
+	}
+	return tokenType, ar, token, nil
+}
+
 func (h *Handler) getOidcUserInfo(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	session := NewSessionWithCustomClaims(ctx, h.c, "")
-	tokenType, ar, err := h.r.OAuth2Provider().IntrospectToken(ctx, fosite.AccessTokenFromRequest(r), fosite.AccessToken, session)
+	tokenType, ar, _, err := h.introspectResourceToken(w, r, UserinfoPath)
 	if err != nil {
 		rfcerr := fosite.ErrorToRFC6749Error(err)
 		if rfcerr.StatusCode() == http.StatusUnauthorized {
@@ -728,6 +792,9 @@ func (h *Handler) getOidcUserInfo(w http.ResponseWriter, r *http.Request) {
 	delete(interim, "exp")
 	delete(interim, "sid")
 	delete(interim, "jti")
+	// cnf is reserved for the server-recorded DPoP confirmation and
+	// must not surface in userinfo from consent/hook claims.
+	delete(interim, "cnf")
 
 	aud, ok := interim["aud"].([]string)
 	if !ok || len(aud) == 0 {
@@ -1112,6 +1179,14 @@ func (h *Handler) introspectOAuth2Token(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
+	// Bound tokens fail closed while DPoP is disabled: disabling must
+	// not turn sender-constrained tokens into bearer tokens.
+	if fosite.DPoPBoundJKT(ar) != "" && !dpop.Policy(ctx, h.c).Enabled {
+		err := errors.WithStack(fosite.ErrInactiveToken.WithHint("The token is DPoP-bound but DPoP is disabled."))
+		h.r.OAuth2Provider().WriteIntrospectionError(ctx, w, err)
+		return
+	}
+
 	resp := &fosite.IntrospectionResponse{
 		Active:          true,
 		AccessRequester: ar,
@@ -1317,7 +1392,8 @@ func (h *Handler) oauth2TokenExchange(w http.ResponseWriter, r *http.Request) {
 		scopes := accessRequest.GetRequestedScopes()
 
 		// Added for compatibility with MITREid
-		if h.c.GrantAllClientCredentialsScopesPerDefault(ctx) && len(scopes) == 0 {
+		if accessRequest.GetGrantTypes().ExactOne(string(fosite.GrantTypeClientCredentials)) &&
+			h.c.GrantAllClientCredentialsScopesPerDefault(ctx) && len(scopes) == 0 {
 			for _, scope := range accessRequest.GetClient().GetScopes() {
 				accessRequest.GrantScope(scope)
 			}
@@ -1603,8 +1679,12 @@ func (h *Handler) updateSessionWithRequest(
 func (h *Handler) createVerifiableCredential(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	session := NewSessionWithCustomClaims(ctx, h.c, "")
-	accessToken := fosite.AccessTokenFromRequest(r)
-	tokenType, _, err := h.r.OAuth2Provider().IntrospectToken(ctx, accessToken, fosite.AccessToken, session)
+	tokenType, ar, accessToken, err := h.introspectResourceToken(w, r, VerifiableCredentialsPath)
+	if ar != nil {
+		if s, ok := ar.GetSession().(*Session); ok {
+			session = s
+		}
+	}
 	if err != nil {
 		h.r.Writer().WriteError(w, r, err)
 		return

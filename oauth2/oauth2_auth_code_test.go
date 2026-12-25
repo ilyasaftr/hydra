@@ -1330,7 +1330,7 @@ func TestAuthCodeWithDefaultStrategy(t *testing.T) {
 			})
 
 			t.Run("case=graceful token rotation", func(t *testing.T) {
-				reg.Config().MustSet(ctx, config.KeyRefreshTokenRotationGracePeriod, "2s")
+				reg.Config().MustSet(ctx, config.KeyRefreshTokenRotationGracePeriod, "10s") // must exceed ML-DSA-87 signing round trip on loaded CI
 				reg.Config().Delete(ctx, config.KeyTokenHook)
 				reg.Config().Delete(ctx, config.KeyRefreshTokenHook)
 				reg.Config().MustSet(ctx, config.KeyRefreshTokenLifespan, "1m")
@@ -1412,7 +1412,7 @@ func TestAuthCodeWithDefaultStrategy(t *testing.T) {
 					}
 
 					t.Run("gracefully refreshing a token does invalidate the previous access token", func(t *testing.T) {
-						reg.Config().MustSet(ctx, config.KeyRefreshTokenRotationGracePeriod, "2s")
+						reg.Config().MustSet(ctx, config.KeyRefreshTokenRotationGracePeriod, "10s") // must exceed ML-DSA-87 signing round trip on loaded CI
 						reg.Config().MustSet(ctx, config.KeyRefreshTokenLifespan, "1m")
 
 						token := issueTokens(t)

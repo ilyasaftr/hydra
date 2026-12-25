@@ -24,7 +24,7 @@ require (
 	github.com/gorilla/securecookie v1.1.2
 	github.com/gorilla/sessions v1.4.0
 	github.com/hashicorp/go-retryablehttp v0.7.8
-	github.com/ilyasaftr/pop/v6 v6.4.2-0.20261224085946-b2e8b972ce7f
+	github.com/ilyasaftr/pop/v6 v6.4.2-0.20261225022626-d0c47ff508d8
 	github.com/jackc/pgx/v5 v5.10.0
 	github.com/magiconair/properties v1.8.9
 	github.com/mattn/goveralls v0.0.12

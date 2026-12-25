@@ -1088,6 +1088,21 @@
               "$ref": "#/definitions/webhook_config"
             }
           ]
+        },
+        "grant_types_disabled": {
+          "type": "array",
+          "title": "Disabled grant types",
+          "description": "Grant types that cannot be registered on clients (create, update, dynamic registration) and are omitted from discovery grant_types_supported. Existing clients are unaffected until updated.",
+          "items": {
+            "type": "string"
+          },
+          "default": [],
+          "examples": [
+            [
+              "urn:ietf:params:oauth:grant-type:jwt-bearer",
+              "password"
+            ]
+          ]
         }
     }
   },
@@ -1212,6 +1227,31 @@
           "title": "Allow legacy insecure (unbounded) wildcard CORS origins",
           "description": "If true, restores legacy CORS matching where wildcard origins are not required to be bounded at a registrable domain. Only effective in the Ory Network for grandfathered projects. Insecure and slated for removal.",
           "default": false
+        },
+        "strict_client_assertions": {
+          "type": "boolean",
+          "title": "Strict client assertions",
+          "description": "If true (default), private_key_jwt client assertions must use the issuer identifier as sole aud (RFC 10070) and a restricted typ. If false, the token endpoint URL is also accepted as aud.",
+          "default": true
+        }
+      }
+    },
+    "jwks": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Configures the admin JSON Web Key API.",
+      "properties": {
+        "admin_api": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "expose_private_keys": {
+              "type": "boolean",
+              "title": "Expose private keys in admin API",
+              "description": "If false (default), the admin keys API withholds private key material and rejects public-only overwrites of stored private keys. Only enable for tooling that must read private keys.",
+              "default": false
+            }
+          }
         }
       }
     }

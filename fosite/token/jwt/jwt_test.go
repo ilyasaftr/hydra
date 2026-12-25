@@ -217,3 +217,24 @@ func TestValidateSignatureRejectsJWT(t *testing.T) {
 		})
 	}
 }
+
+func TestDecodeExpiredTokenReturnsClaims(t *testing.T) {
+	key := gen.MustMLDSA87Key()
+	signer := &DefaultSigner{GetPrivateKey: func(_ context.Context) (interface{}, error) {
+		return key, nil
+	}}
+	raw, _, err := signer.Generate(context.Background(), MapClaims{
+		"sub": "expired-subject",
+		"exp": time.Now().UTC().Add(-time.Hour).Unix(),
+		"iat": time.Now().UTC().Add(-2 * time.Hour).Unix(),
+	}, &Headers{})
+	require.NoError(t, err)
+
+	decoded, err := signer.Decode(context.Background(), raw)
+	require.Error(t, err)
+	ve := new(ValidationError)
+	require.ErrorAs(t, err, &ve)
+	assert.Equal(t, ValidationErrorExpired, ve.Errors)
+	require.NotNil(t, decoded)
+	assert.Equal(t, "expired-subject", decoded.Claims["sub"])
+}

@@ -187,12 +187,24 @@ func (j *DefaultSigner) Decode(ctx context.Context, token string) (*Token, error
 		return nil, err
 	}
 	var lastErr error
+	var expired *Token
+	var expiredErr error
 	for _, key := range keys {
 		decoded, err := decodeToken(token, key)
 		if err == nil {
 			return decoded, nil
 		}
+		// Preserve the pre-kid-aware contract: a token that fails
+		// only expiry validation is returned with the error so
+		// callers (id_token_hint handling) can still read its
+		// claims. Signature failures never return a token.
+		if ve := new(ValidationError); errors.As(err, &ve) && ve.Errors == ValidationErrorExpired && decoded != nil {
+			expired, expiredErr = decoded, err
+		}
 		lastErr = err
+	}
+	if expired != nil {
+		return expired, expiredErr
 	}
 	return nil, lastErr
 }

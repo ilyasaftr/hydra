@@ -25,6 +25,13 @@ import (
 // and vice versa.
 const pageTokenContext = "ory/keysetpagination_v2/page_token"
 
+// pageTokenVersion is the current page-token payload format version. It is
+// stored as the first byte of the sealed payload, so it is covered by the
+// AEAD authentication tag: a token without this marker (for example one
+// issued before format versioning, or sealed by the legacy secretbox
+// scheme) is rejected instead of being interpreted.
+const pageTokenVersion byte = 1
+
 // fallbackEncryptionKey seals page tokens when no pagination secrets are
 // configured. It is well known, so those tokens are only obfuscated, not
 // authenticated. Configure pagination secrets to authenticate tokens.
@@ -192,7 +199,8 @@ func (t *PageToken) encrypt(key [32]byte) (string, error) {
 		return "", errors.Wrap(err, "cannot generate nonce")
 	}
 
-	return base64.URLEncoding.EncodeToString(a.Seal(nonce, nonce, raw, []byte(pageTokenContext))), nil
+	payload := append([]byte{pageTokenVersion}, raw...)
+	return base64.URLEncoding.EncodeToString(a.Seal(nonce, nonce, payload, []byte(pageTokenContext))), nil
 }
 
 func (t *PageToken) decrypt(key [32]byte, s string) error {
@@ -210,7 +218,13 @@ func (t *PageToken) decrypt(key [32]byte, s string) error {
 		return errors.WithStack(ErrInvalidPaginationToken())
 	}
 
-	if err := json.Unmarshal(dec, t); err != nil {
+	if len(dec) < 2 || dec[0] != pageTokenVersion {
+		// Unversioned or unknown-version payload: reject rather than guess
+		// at the format. Clients restart the list from the first page.
+		return errors.WithStack(ErrInvalidPaginationToken())
+	}
+
+	if err := json.Unmarshal(dec[1:], t); err != nil {
 		if errors.As(err, new(*herodot.DefaultError)) {
 			return err
 		}

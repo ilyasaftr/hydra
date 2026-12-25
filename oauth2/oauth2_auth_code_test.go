@@ -1481,8 +1481,12 @@ func TestAuthCodeWithDefaultStrategy(t *testing.T) {
 					//
 					// Tokens for each generation are created in parallel to ensure we have no state leak anywhere.
 					t.Run("token generations", func(t *testing.T) {
-						gracePeriod := time.Second
-						aboveGracePeriod := 2 * time.Second
+						// Grace window must comfortably exceed one token-endpoint
+						// round trip (ML-DSA-87 signing + DB) on a loaded CI
+						// shard; expiry is simulated by backdating first_used_at
+						// by aboveGracePeriod, so a wider window keeps semantics.
+						gracePeriod := 10 * time.Second
+						aboveGracePeriod := 20 * time.Second
 						reg.Config().MustSet(ctx, config.KeyRefreshTokenLifespan, "1m")
 						reg.Config().MustSet(ctx, config.KeyRefreshTokenRotationGracePeriod, gracePeriod)
 						reg.Config().Delete(ctx, config.KeyTokenHook)

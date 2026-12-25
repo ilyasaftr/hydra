@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
@@ -197,7 +198,20 @@ func (f *Fosite) DefaultClientAuthenticationStrategy(ctx context.Context, r *htt
 			return nil, err
 		}
 
-		if !audienceMatchesTokenURLs(claims, f.Config.GetTokenURLs(ctx)) {
+		if strict, ok := f.Config.(interface{ StrictClientAssertions(context.Context) bool }); ok && strict.StrictClientAssertions(ctx) {
+			// RFC 10070: aud is the issuer identifier as the sole
+			// audience; typ, when present, is restricted.
+			if typ, ok := token.Header["typ"].(string); ok && typ != "" && typ != "JWT" && typ != "jwt" && typ != "client-authentication+jwt" {
+				return nil, errorsx.WithStack(ErrInvalidClient.WithHintf("Claim 'typ' from 'client_assertion' must be JWT or client-authentication+jwt, got '%s'.", typ))
+			}
+			issuers := issuerIdentifiers(f.Config.GetTokenURLs(ctx))
+			auds := claimsAudience(claims)
+			if len(auds) != 1 || !slices.Contains(issuers, auds[0]) {
+				return nil, errorsx.WithStack(ErrInvalidClient.WithHintf(
+					"Claim 'audience' from 'client_assertion' must be the issuer identifier '%s' as sole audience.",
+					strings.Join(issuers, "' or '")))
+			}
+		} else if !audienceMatchesTokenURLs(claims, f.Config.GetTokenURLs(ctx)) {
 			return nil, errorsx.WithStack(ErrInvalidClient.WithHintf(
 				"Claim 'audience' from 'client_assertion' must match the authorization server's token endpoint '%s'.",
 				strings.Join(f.Config.GetTokenURLs(ctx), "' or '")))
@@ -244,6 +258,34 @@ func (f *Fosite) DefaultClientAuthenticationStrategy(ctx context.Context, r *htt
 	}
 
 	return client, nil
+}
+
+// issuerIdentifiers derives issuer identifiers from token endpoint
+// URLs by stripping the /oauth2/token suffix.
+func issuerIdentifiers(tokenURLs []string) []string {
+	out := make([]string, 0, len(tokenURLs))
+	for _, u := range tokenURLs {
+		out = append(out, strings.TrimSuffix(strings.TrimSuffix(u, "/oauth2/token"), "/"))
+	}
+	return out
+}
+
+func claimsAudience(claims jwt.MapClaims) []string {
+	switch aud := claims["aud"].(type) {
+	case string:
+		return []string{aud}
+	case []string:
+		return aud
+	case []any:
+		out := make([]string, 0, len(aud))
+		for _, a := range aud {
+			if s, ok := a.(string); ok {
+				out = append(out, s)
+			}
+		}
+		return out
+	}
+	return nil
 }
 
 func audienceMatchesTokenURLs(claims jwt.MapClaims, tokenURLs []string) bool {

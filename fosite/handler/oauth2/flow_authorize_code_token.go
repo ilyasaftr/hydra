@@ -40,7 +40,7 @@ func (c *AuthorizeExplicitGrantHandler) HandleTokenEndpointRequest(ctx context.C
 		// replay without the bound key gets the generic invalid_grant
 		// and must not revoke the tokens the legitimate redemption
 		// issued (mirrors the device flow hardening).
-		if err := c.verifyBinding(ctx, authorizeRequest, code); err != nil {
+		if err := c.verifyBinding(ctx, request, authorizeRequest, code); err != nil {
 			return err
 		}
 
@@ -75,7 +75,7 @@ func (c *AuthorizeExplicitGrantHandler) HandleTokenEndpointRequest(ctx context.C
 	// malformed, replayed or wrong-key proof leaves both the code and
 	// the PKCE session intact for a retry with a fresh proof. PKCE is
 	// still enforced afterwards by the PKCE handler.
-	if err := c.verifyBinding(ctx, authorizeRequest, code); err != nil {
+	if err := c.verifyBinding(ctx, request, authorizeRequest, code); err != nil {
 		return err
 	}
 
@@ -122,8 +122,10 @@ func (c *AuthorizeExplicitGrantHandler) HandleTokenEndpointRequest(ctx context.C
 	if jkt := authorizeRequest.GetRequestForm().Get(fosite.DPoPJKTFormParameter); jkt != "" {
 		request.GetRequestForm().Set(fosite.DPoPJKTFormParameter, jkt)
 		fosite.SetDPoPConfirmation(request.GetSession(), jkt)
-	} else {
-		request.GetRequestForm().Del(fosite.DPoPJKTFormParameter)
+	} else if jkt := request.GetRequestForm().Get(fosite.DPoPJKTFormParameter); jkt != "" {
+		// Opt-in binding from a proof presented at redemption,
+		// verified in verifyBinding above.
+		fosite.SetDPoPConfirmation(request.GetSession(), jkt)
 	}
 
 	atLifespan := fosite.GetEffectiveLifespan(request.GetClient(), fosite.GrantTypeAuthorizationCode, fosite.AccessToken, c.Config.GetAccessTokenLifespan(ctx))
@@ -140,9 +142,13 @@ func (c *AuthorizeExplicitGrantHandler) HandleTokenEndpointRequest(ctx context.C
 // verifyBinding requires a valid DPoP proof for redeeming a bound
 // authorization code. Unbound codes redeem as before. The raw request is
 // read from the context, where the token endpoint handler puts it.
-func (c *AuthorizeExplicitGrantHandler) verifyBinding(ctx context.Context, authorizeRequest fosite.Requester, code string) error {
-	return dpop.VerifyBoundCode(ctx, c.Storage, c.Config, authorizeRequest.GetClient().GetID(),
-		authorizeRequest.GetRequestForm().Get(fosite.DPoPJKTFormParameter), code)
+func (c *AuthorizeExplicitGrantHandler) verifyBinding(ctx context.Context, request fosite.AccessRequester, authorizeRequest fosite.Requester, code string) error {
+	if jkt := authorizeRequest.GetRequestForm().Get(fosite.DPoPJKTFormParameter); jkt != "" {
+		return dpop.VerifyBoundCode(ctx, c.Storage, c.Config, authorizeRequest.GetClient().GetID(), jkt, code)
+	}
+	// Unbound code: a presented proof binds the issued tokens
+	// (opt-in), it is never silently ignored for bearer tokens.
+	return dpop.BindOnProofIfPresented(ctx, c.Storage, c.Config, request, code)
 }
 
 func canIssueRefreshToken(ctx context.Context, c *AuthorizeExplicitGrantHandler, request fosite.Requester) bool {
@@ -179,7 +185,12 @@ func (c *AuthorizeExplicitGrantHandler) PopulateTokenEndpointResponse(ctx contex
 	// proof as a replay. This reload only re-checks the code state and
 	// re-asserts the binding after any token hook ran, so a hook cannot
 	// silently drop it from the issued tokens.
-	if jkt := authorizeRequest.GetRequestForm().Get(fosite.DPoPJKTFormParameter); jkt != "" {
+	jkt := authorizeRequest.GetRequestForm().Get(fosite.DPoPJKTFormParameter)
+	if jkt == "" {
+		// Opt-in binding verified in HandleTokenEndpointRequest.
+		jkt = requester.GetRequestForm().Get(fosite.DPoPJKTFormParameter)
+	}
+	if jkt != "" {
 		requester.GetRequestForm().Set(fosite.DPoPJKTFormParameter, jkt)
 		fosite.SetDPoPConfirmation(requester.GetSession(), jkt)
 	} else {

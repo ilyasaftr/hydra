@@ -80,18 +80,26 @@ func (d SQLDataRows) ToJWK(ctx context.Context, aes *aead.AESGCM) (keys *jose.JS
 		return nil, errors.Wrap(x.ErrNotFound, "")
 	}
 
-	keys = &jose.JSONWebKeySet{
-		Keys: make([]jose.JSONWebKey, len(d)),
-	}
-	for i, d := range d {
+	// One bad stored key (unknown kty, corrupt row) must not break
+	// the whole set: skip rows that do not decrypt or parse, and
+	// only fail when no key in the set is usable.
+	keys = &jose.JSONWebKeySet{}
+	var lastErr error
+	for _, d := range d {
 		key, err := aes.Decrypt(ctx, d.Key, nil)
 		if err != nil {
-			return nil, errors.WithStack(err)
+			lastErr = err
+			continue
 		}
-
-		if err := json.Unmarshal(key, &keys.Keys[i]); err != nil {
-			return nil, errors.WithStack(err)
+		var parsed jose.JSONWebKey
+		if err := json.Unmarshal(key, &parsed); err != nil {
+			lastErr = err
+			continue
 		}
+		keys.Keys = append(keys.Keys, parsed)
+	}
+	if len(keys.Keys) == 0 && lastErr != nil {
+		return nil, errors.WithStack(lastErr)
 	}
 
 	return keys, nil

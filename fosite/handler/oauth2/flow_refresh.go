@@ -110,6 +110,13 @@ func (c *RefreshTokenGrantHandler) HandleTokenEndpointRequest(ctx context.Contex
 		request.GetRequestForm().Get(fosite.DPoPJKTFormParameter)); err != nil {
 		return err
 	}
+	if request.GetRequestForm().Get(fosite.DPoPJKTFormParameter) == "" {
+		// Unbound refresh token: a presented proof binds the new
+		// token pair instead of being silently ignored.
+		if err := dpop.BindOnProofIfPresented(ctx, c.Storage, c.Config, request, ""); err != nil {
+			return err
+		}
+	}
 
 	request.SetRequestedScopes(originalRequest.GetRequestedScopes())
 	request.SetRequestedAudience(originalRequest.GetRequestedAudience())

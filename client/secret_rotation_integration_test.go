@@ -331,7 +331,7 @@ func TestSecretRotationSDK(t *testing.T) {
 					Kty: "RSA",
 					Use: "sig",
 					Alg: "RS256",
-					N:   new("l80jJJqcc1PpefIGVIjuPvA1D7NscnuF9aQqLa7I9rDUK4IaSOO3kL_EF13k-jTzcA5q4OZn5dR0kmqIMZT2gQ"),
+					N:   new("qnV8SMilpXRsZDafP9lJQnKjghJAQJcuWnwcOcLpLQj1WxZ8iJyQH7evbklIIIOE2p1ujKHLh54aW8tTAkW8PnARzHPWiUkp-MDDqmKXNIizvkABLMUYk_tHD986u7PV031eYXq77gJLuNnxLmeMjgVleI-gcmBSAWj88i6Xl0qC5OjRoSaklJdahAi-o20ru-PPgkZN-ocAJVpDDud3CZ4U9QuY44MXu2EA_tlPGR8m7dLbvPp9pGeiGereX22hz18ItECIbo0zGPh-wc8sAEk6LmhVMrSlLbEG562UTRXOUE66AF82dDsyqfECApiUUykiOx7M8gAePWa8fVdVeQ"),
 					E:   new("AQAB"),
 				}},
 			},

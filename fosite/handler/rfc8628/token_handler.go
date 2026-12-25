@@ -84,12 +84,17 @@ func (c *DeviceCodeTokenEndpointHandler) PopulateTokenEndpointResponse(ctx conte
 	// (authoritative for introspection and refresh) and as cnf jkt#S512 in the
 	// session extra claims. Re-asserting it here, after any token hook ran,
 	// keeps a hook from silently dropping the binding.
-	if jkt := ar.GetRequestForm().Get(fosite.DPoPJKTFormParameter); jkt != "" {
+	jkt := ar.GetRequestForm().Get(fosite.DPoPJKTFormParameter)
+	if jkt == "" {
+		// Opt-in binding verified in HandleTokenEndpointRequest; a
+		// client-supplied dpop_jkt without a proof never reaches here
+		// because BindOnProofIfPresented overwrites it from the proof.
+		jkt = requester.GetRequestForm().Get(fosite.DPoPJKTFormParameter)
+	}
+	if jkt != "" {
 		requester.GetRequestForm().Set(fosite.DPoPJKTFormParameter, jkt)
 		fosite.SetDPoPConfirmation(requester.GetSession(), jkt)
 	} else {
-		// An unbound code cannot gain a binding from a client-supplied
-		// dpop_jkt on the poll.
 		requester.GetRequestForm().Del(fosite.DPoPJKTFormParameter)
 	}
 
@@ -180,7 +185,7 @@ func (c *DeviceCodeTokenEndpointHandler) HandleTokenEndpointRequest(ctx context.
 	// about the code: not pending, denied or expired, and not even that it
 	// was already used. A wrong key gets the same generic invalid_grant as
 	// an unknown code, and the grant survives for the right key.
-	if err = c.verifyBinding(ctx, ar, code); err != nil {
+	if err = c.verifyBinding(ctx, requester, ar, code); err != nil {
 		return err
 	}
 
@@ -358,9 +363,11 @@ func checkUserCodeState(req fosite.DeviceRequester) error {
 // device code, consuming the proof jti even when the poll then returns
 // authorization_pending. Unbound codes poll as before. The raw request is
 // read from the context, where the token endpoint handler puts it.
-func (c DeviceCodeTokenEndpointHandler) verifyBinding(ctx context.Context, ar fosite.DeviceRequester, code string) error {
-	return dpop.VerifyBoundCode(ctx, c.Storage, c.Config, ar.GetClient().GetID(),
-		ar.GetRequestForm().Get(fosite.DPoPJKTFormParameter), code)
+func (c DeviceCodeTokenEndpointHandler) verifyBinding(ctx context.Context, requester fosite.AccessRequester, ar fosite.DeviceRequester, code string) error {
+	if jkt := ar.GetRequestForm().Get(fosite.DPoPJKTFormParameter); jkt != "" {
+		return dpop.VerifyBoundCode(ctx, c.Storage, c.Config, ar.GetClient().GetID(), jkt, code)
+	}
+	return dpop.BindOnProofIfPresented(ctx, c.Storage, c.Config, requester, code)
 }
 
 func (v DeviceCodeTokenEndpointHandler) validateGrantTypes(requester fosite.AccessRequester) error {

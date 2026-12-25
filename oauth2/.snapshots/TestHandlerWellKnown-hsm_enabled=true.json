@@ -86,6 +86,9 @@
     "private_key_jwt",
     "none"
   ],
+  "token_endpoint_auth_signing_alg_values_supported": [
+    "ML-DSA-87"
+  ],
   "userinfo_endpoint": "/userinfo",
   "userinfo_signed_response_alg": [
     "ML-DSA-87"

@@ -357,7 +357,13 @@ type oidcConfiguration struct {
 	//
 	// JSON array containing a list of Client Authentication methods supported by this Token Endpoint. The options are
 	// client_secret_post, client_secret_basic, client_secret_jwt, and private_key_jwt, as described in Section 9 of OpenID Connect Core 1.0
-	TokenEndpointAuthMethodsSupported          []string `json:"token_endpoint_auth_methods_supported"`
+	TokenEndpointAuthMethodsSupported []string `json:"token_endpoint_auth_methods_supported"`
+
+	// OAuth 2.0 Supported Client Authentication Signing Algorithms
+	//
+	// JSON array containing a list of the JWS signing algorithms (alg values) supported by the Token Endpoint
+	// for the signature on the JWT used to authenticate the client at the Token Endpoint for the
+	// private_key_jwt and client_secret_jwt authentication methods.
 	TokenEndpointAuthSigningAlgValuesSupported []string `json:"token_endpoint_auth_signing_alg_values_supported"`
 
 	// OpenID Connect Supported Userinfo Signing Algorithm

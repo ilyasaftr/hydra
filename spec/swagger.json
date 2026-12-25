@@ -3745,6 +3745,13 @@
             "type": "string"
           }
         },
+        "token_endpoint_auth_signing_alg_values_supported": {
+          "description": "OAuth 2.0 Supported Client Authentication Signing Algorithms\n\nJSON array containing a list of the JWS signing algorithms (alg values) supported by the Token Endpoint\nfor the signature on the JWT used to authenticate the client at the Token Endpoint for the\nprivate_key_jwt and client_secret_jwt authentication methods.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
         "userinfo_endpoint": {
           "description": "OpenID Connect Userinfo URL\n\nURL of the OP's UserInfo Endpoint.",
           "type": "string"

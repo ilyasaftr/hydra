@@ -51,6 +51,14 @@ func (n *JoseJSONWebKeySet) Scan(value interface{}) error {
 	if err != nil {
 		return errors.WithStack(err)
 	}
+	if len(set.Keys) == 0 {
+		// An empty set is "no jwks" (the stored default {}):
+		// leave the embedded set nil so it marshals back to {}
+		// and does not count as jwks being set alongside
+		// jwks_uri in client validation.
+		n.JSONWebKeySet = nil
+		return nil
+	}
 	n.JSONWebKeySet = set
 	return nil
 }
